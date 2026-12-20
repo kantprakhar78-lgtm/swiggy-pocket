@@ -1,0 +1,38 @@
+"use client";
+
+import { useCallback, useSyncExternalStore } from "react";
+
+// Hostel group orders are opt-in and off by default. The choice lives in this
+// browser only (localStorage); nothing about it is sent to the server.
+const KEY = "pocket:hostelGroups";
+const EVENT = "pocket:hostelGroups";
+
+function subscribe(cb: () => void) {
+  window.addEventListener(EVENT, cb);
+  window.addEventListener("storage", cb);
+  return () => {
+    window.removeEventListener(EVENT, cb);
+    window.removeEventListener("storage", cb);
+  };
+}
+
+function read(): string | null {
+  try {
+    return localStorage.getItem(KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function useHostelOptIn(): { on: boolean; decided: boolean; set: (on: boolean) => void } {
+  const v = useSyncExternalStore(subscribe, read, () => null);
+  const set = useCallback((on: boolean) => {
+    try {
+      localStorage.setItem(KEY, on ? "on" : "off");
+    } catch {
+      /* private mode: nothing to keep */
+    }
+    window.dispatchEvent(new Event(EVENT));
+  }, []);
+  return { on: v === "on", decided: v !== null, set };
+}

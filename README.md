@@ -4,7 +4,7 @@ A prototype for Swiggy's *Food for Thought 2.0* case competition. Swiggy Pocket 
 
 1. **Budget pots.** Monthly Meals, Treat and Instamart budgets, each with a "money lasts until…" forecast.
 2. **AI cart check.** Before you pay, Pocket checks the live Swiggy cart against the pot and offers the best move: a cheaper dish from the same menu, a Swiggy coupon, or the same item cheaper on Instamart.
-3. **Hostel Mode.** *Order together* shows hostelmates ordering from the same restaurant and splits the delivery fee. *Hostel Run* is a twice-weekly Instamart delivery to the hostel gate.
+3. **Hostel Mode.** *Order together* (opt-in, off by default) shows how many hostelmates order from the same restaurant (a count, never names or rooms) and splits the delivery fee by rider: one rider carries up to 4 orders. *Hostel Run* is a twice-weekly Instamart delivery to the hostel gate.
 4. **Streaks and Pocket Wrapped.** An on-track streak, plus a monthly card you can share showing what Pocket saved you.
 
 The page shows the app in a phone frame, sized to fill the screen (about 1.2× on a laptop or 1080p screen; edge to edge on a real phone). **How it works** (top right) opens two side panels: the pitch and Swiggy sign-in on the left, and a **live log of every Swiggy MCP call** on the right, so a screen recording can show what is real. The choice is remembered in the browser.
@@ -33,12 +33,14 @@ npm run dev                  # http://localhost:3000
 
 | Variable | What it does |
 |---|---|
-| `ANTHROPIC_API_KEY` | Claude writes the copilot's wording. You can run `ant auth login` once instead of setting a key. With neither, the copilot uses its template messages, labelled **TEMPLATE**. |
+| `ANTHROPIC_API_KEY` | Claude writes the copilot's wording. You can run `ant auth login` once instead of setting a key. Bubbles Claude wrote are labelled **✦ Claude**; with no key, or when a message fails the ₹ check, the template is used and labelled **Template**. The side panel logs which one wrote each message. |
 | `POCKET_SECRET` | 16+ characters. Encrypts the Swiggy OAuth tokens at rest (AES-256-GCM, `.swiggy/*.enc`). Swiggy's docs say tokens must not sit on disk in plain text, so without this they stay in memory and you sign in again after each restart. |
 | `APP_BASE_URL` | Default `http://localhost:3000`. The OAuth redirect is `APP_BASE_URL/api/swiggy/callback`. |
 | `SWIGGY_ALLOW_ORDER_PLACEMENT` | `place_food_order` is blocked unless this is `true`. **On production this places a real cash-on-delivery order.** |
 | `SWIGGY_FOOD_MCP_URL`, `SWIGGY_INSTAMART_MCP_URL` | Default `https://mcp.swiggy.com/food` and `/im`. Point them at staging (`https://mcp-staging.swiggy.com/…`) or at the local test double. The app shows a **LIVE**, **STAGING** or **MOCK** badge to match. |
-| `POCKET_TODAY` | Pins "today" (`YYYY-MM-DD`) so every take of the demo shows the same month. |
+| `POCKET_TODAY` | Overrides the demo day. Pocket runs on a fixed clock, **22 Dec 2026, 21:12 IST**, so every take shows the same forecasts. |
+| `POCKET_TIME` | Overrides the demo time (`HH:MM`, IST). `22:30` shows the late-night Instamart rule. |
+| `POCKET_CLOCK` | `real` uses the real date and time instead of the demo clock. |
 | `ANTHROPIC_MODEL`, `POCKET_COPILOT=template`, `SWIGGY_CLIENT_NAME` | Optional overrides. |
 
 ### Checks
@@ -61,7 +63,7 @@ Every element carries a badge that says where its data comes from.
 | **POCKET ENGINE** | Deterministic TypeScript in `lib/money`. Never the LLM. | Pots, forecasts, cart-check verdict, savings, fee split, streak, Wrapped |
 | **CLAUDE · WORDS ONLY** | Copilot wording from Claude. It is checked before it is shown. | Copilot boxes on Home and in the cart check |
 | **TEMPLATE** | The deterministic fallback wording | Same boxes, when there is no key, the model refuses, or validation fails |
-| **SIMULATED** | Swiggy has no API for this yet | Hostelmates in *Order together* (but the fee being split is the real delivery fee from your cart); the Hostel Run schedule |
+| **SIMULATED** | Swiggy has no API for this yet | The hostelmate count in *Order together* (but the fee being split is the real delivery fee from your cart); the Hostel Run schedule |
 | **SAMPLE DATA** | The seeded first 18 days of the month, so the forecast has history | Home "Recent", Wrapped |
 
 ### The copilot rule
@@ -136,7 +138,7 @@ Environment variables for the hosted demo:
 | --- | --- |
 | `POCKET_DEMO` | `1` |
 | `POCKET_SECRET` | 16+ random characters; signs the visitor cookie |
-| `POCKET_TODAY` | optional, e.g. `2026-12-19`, so the sample month looks the same |
+| `POCKET_TODAY` | optional; leave it unset to use the fixed demo day, 22 Dec 2026 |
 | `ANTHROPIC_API_KEY` | optional; without it the copilot uses its template messages, labelled TEMPLATE |
 
 To try demo mode locally:
@@ -149,14 +151,17 @@ POCKET_DEMO=1 POCKET_SECRET=local-demo-secret npm run dev
 
 ## A 2–3 minute demo script
 
-Set `POCKET_TODAY` to a fixed date, open **How it works** and click **Reset to the sample month** in the left panel. Tick **Blur addresses** before recording. Record in full screen (F11) so the phone is as large as it gets. Keep the panels hidden except when you point at the live calls log.
+The app runs on a fixed clock (22 Dec 2026, 21:12), and the sample month matches the business deck: ₹4,000 budget (Meals ₹2,800, Treat ₹500, Instamart ₹700), ₹700 / ₹210 / ₹220 left, and a 17-day on-track streak. Open **How it works** and click **Reset to the sample month** in the left panel. Tick **Blur addresses** before recording. Record in full screen (F11). Keep the panels hidden except when you point at the live calls log.
 
-1. **Pocket tab (20 s).** Three pots. Treat runs out about six days early. The copilot nudge, the streak, and "Money lasts until…".
-2. **Food → "biryani" → a restaurant (20 s).** Open **How it works** and point at the live log as `search_restaurants` and `get_restaurant_menu` come in, then hide it again. Add a main and a drink.
-3. **Cart → pay from Treat → "Check with Pocket before paying" (40 s).** The verdict ("Over your Treat pot by ₹…"), before and after bars, and the best move. Apply it. The saving shown comes back from Swiggy (`apply_food_coupon` / `get_food_cart`), not from an estimate.
-4. **Re-check → Place order (20 s).** The confirm sheet with the ₹1000 cap and cash-on-delivery wording, then live tracking.
-5. **Hostel tab (30 s).** *Order together* splits the real delivery fee between hostelmates (the group is simulated). *Hostel Run* searches Instamart and syncs the run list into the real Instamart cart.
-6. **Wrapped (15 s).** Rupees saved, the streak, and Share, which gives a PNG.
+1. **Pocket tab (20 s).** Three pots, the copilot nudge, the 17-day streak, "Money lasts until…".
+2. **Food → "pizza" → Campus Pizza Lab (20 s).** Add the **Large Farmhouse Pizza**. Open **How it works** and point at the log as the calls come in.
+3. **Cart → pay from Meals → "Check with Pocket" (40 s).** The copilot: *"₹400 now leaves ₹300 for 9 days. The ₹260 combo + coupon keeps you on track."* The best move swaps to the **Pizza + Garlic Bread Combo** and applies **HOSTEL40**: ₹260 to pay, measured from Swiggy's own totals.
+4. **Place order (15 s).** Confirm sheet, live tracking. The streak becomes 18.
+5. **Late-night snack (20 s).** Food → "cold coffee" → Night Owl Cafe → Cold Coffee + Peri Peri Fries, pay from Treat. The check offers *Midnight Snack Box on Instamart ₹140 vs ₹280 delivery cart*.
+6. **Hostel tab (30 s).** Switch on *Show me hostel group orders*: "14 hostelmates · 4 riders instead of 14", your share of the ₹39 fee is ₹9.75. *Hostel Run*: **Pocket suggests** coffee, Maggi and shampoo from your usual Instamart buys.
+7. **Wrapped (15 s).** ₹1,240 saved, 18-day streak, and Share, which gives a PNG.
+
+**On-track day:** after the day's orders, every pot still has at least half its usual daily amount (limit ÷ days in month) for each day left. Today counts once you order.
 
 ---
 

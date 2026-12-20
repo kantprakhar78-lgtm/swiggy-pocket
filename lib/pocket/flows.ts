@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { checkCart, type Suggestion } from "@/lib/money/cartCheck";
 import { rupees } from "@/lib/money/format";
-import { instamartQueryFor, looksPackaged } from "@/lib/money/text";
+import { instamartQueryFor, isLateNight, isSnackOrDrink, looksPackaged } from "@/lib/money/text";
 import type { InstamartProduct, LedgerEntry, PotId } from "@/lib/money/types";
 import { cartCheckBrief, type CartCheckBrief } from "@/lib/copilot/brief";
 import { isDemo } from "@/lib/demo/visitor";
@@ -27,7 +27,7 @@ import {
 import { addToInstamartCart, getInstamartAddresses, searchProducts, type InstamartRef } from "@/lib/swiggy/instamart";
 import { SwiggyAuthRequired, SwiggyToolError } from "@/lib/swiggy/mcp";
 import { addPendingSaving, caches, journey, resetJourney, type CheckRecord } from "./session";
-import { loadState, potById, today, updateState } from "./state";
+import { hourIST, loadState, potById, today, updateState } from "./state";
 
 export class PocketError extends Error {
   constructor(
@@ -176,16 +176,26 @@ export async function runCartCheck(potId: PotId): Promise<CartCheckResponse> {
   const menu = await menuFor(restaurant.id, addressId);
   const coupons = await listCoupons(addressId, restaurant.id);
 
-  // Instamart: only for packaged-looking lines, at most two searches, one after the other.
+  // Instamart: per dish for packaged-looking lines (at most two searches), plus
+  // one "snack box" search to replace the whole cart when it is late night
+  // (10 pm-4 am) or every line is a snack or a drink. One search at a time.
   const instamartMatches: Record<string, InstamartProduct[]> = {};
+  let instamartCartMatches: InstamartProduct[] = [];
   let imAvailable = true;
   const packaged = cart.lines.filter((l) => looksPackaged(l.name)).slice(0, 2);
-  if (packaged.length) {
+  const category = (itemId: string) => menu.items.find((m) => m.id === itemId)?.category;
+  const lateNight = isLateNight(hourIST());
+  const snackCart = cart.lines.length > 0 && cart.lines.every((l) => isSnackOrDrink(l.name, l.category ?? category(l.itemId)));
+  if (packaged.length || lateNight || snackCart) {
     try {
       const imAddress = await instamartAddressId();
       for (const line of packaged) {
         const products = await searchProducts(imAddress, instamartQueryFor(line.name));
         instamartMatches[line.itemId] = products.slice(0, 8);
+      }
+      if (lateNight || snackCart) {
+        instamartCartMatches = (await searchProducts(imAddress, "snack box")).slice(0, 4);
+        notes.push(lateNight ? "It's after 10 pm, so Pocket looked for a snack box on Instamart." : "Snacks and drinks only, so Pocket looked for a snack box on Instamart.");
       }
     } catch (err) {
       imAvailable = false;
@@ -201,10 +211,12 @@ export async function runCartCheck(potId: PotId): Promise<CartCheckResponse> {
     today: today(),
     pot,
     ledger: state.ledger,
+    pots: state.pots,
     cart,
     menu: menu.items,
     coupons,
     instamartMatches,
+    instamartCartMatches,
     sources: {
       menu: { server: "food", tool: "get_restaurant_menu" },
       coupons: { server: "food", tool: "fetch_food_coupons" },
@@ -216,7 +228,8 @@ export async function runCartCheck(potId: PotId): Promise<CartCheckResponse> {
   const imRefs: Record<string, InstamartRef> = {};
   for (const sug of result.suggestions) {
     if (sug.kind !== "instamart") continue;
-    const p = instamartMatches[sug.forItemId]?.find((x) => x.id === sug.productId);
+    const pool = sug.scope === "cart" ? instamartCartMatches : instamartMatches[sug.forItemId];
+    const p = pool?.find((x) => x.id === sug.productId);
     if (p?.addRef) imRefs[p.id] = p.addRef as InstamartRef;
   }
   const j = journey();
@@ -258,17 +271,47 @@ export async function applyMove(checkId: string, suggestionId: string): Promise<
   if (!restaurant.id) throw new PocketError("Couldn't tell which restaurant this cart is from.");
   const items = before.lines.map((l) => ({ itemId: l.itemId, quantity: l.quantity }));
 
-  if (move.kind === "swap") {
-    const line = items.find((i) => i.itemId === move.fromItemId);
-    if (!line) throw new PocketError(`${move.fromName} is no longer in your cart.`);
-    const next = items.filter((i) => i.itemId !== move.fromItemId);
-    const existing = next.find((i) => i.itemId === move.toItemId);
+  const doSwap = async (swap: Extract<Suggestion, { kind: "swap" }>) => {
+    const line = items.find((i) => i.itemId === swap.fromItemId);
+    if (!line) throw new PocketError(`${swap.fromName} is no longer in your cart.`);
+    const next = items.filter((i) => i.itemId !== swap.fromItemId);
+    const existing = next.find((i) => i.itemId === swap.toItemId);
     if (existing) existing.quantity += line.quantity;
-    else next.push({ itemId: move.toItemId, quantity: line.quantity });
+    else next.push({ itemId: swap.toItemId, quantity: line.quantity });
     const after = await setCart(restaurant, next);
     const saved = rupees(before.bill.toPay - after.bill.toPay);
     addPendingSaving(restaurant.id, "swap", saved);
+    return { after, saved };
+  };
+
+  if (move.kind === "swap") {
+    const { after, saved } = await doSwap(move);
     return { kind: "swap", ok: true, saved, cart: after, message: `Swapped ${move.fromName} for ${move.toName}.` };
+  }
+
+  if (move.kind === "swap+coupon") {
+    // Swap first (the coupon's minimum order is checked on the cheaper cart), then the coupon.
+    const { after: swapped, saved: swapSaved } = await doSwap(move.swap);
+    const r = await applyCoupon(addressId, move.coupon.code, swapped.cartId);
+    const after = await currentCart();
+    if (!r.applied) {
+      return {
+        kind: "swap+coupon",
+        ok: true,
+        saved: swapSaved,
+        cart: after,
+        message: `Swapped ${move.swap.fromName} for ${move.swap.toName}, but Swiggy didn't apply ${move.coupon.code}${r.message ? `: ${r.message}` : "."}`,
+      };
+    }
+    const couponSaved = rupees(r.discount ?? 0);
+    addPendingSaving(restaurant.id, "coupon", couponSaved);
+    return {
+      kind: "swap+coupon",
+      ok: true,
+      saved: rupees(swapSaved + couponSaved),
+      cart: after,
+      message: `Swapped to ${move.swap.toName} and applied ${move.coupon.code}.`,
+    };
   }
 
   if (move.kind === "coupon") {
@@ -286,7 +329,7 @@ export async function applyMove(checkId: string, suggestionId: string): Promise<
   const ref = check.imRefs?.[move.productId];
   if (!ref) throw new PocketError("That Instamart product is no longer available. Run the check again.");
   const imCart = await addToInstamartCart(await instamartAddressId(), ref, 1);
-  const remaining = items.filter((i) => i.itemId !== move.forItemId);
+  const remaining = move.scope === "cart" ? [] : items.filter((i) => i.itemId !== move.forItemId);
   const after = await setCart(restaurant, remaining);
   const saved = rupees(before.bill.toPay - after.bill.toPay - move.productPrice);
   addPendingSaving(restaurant.id, "instamart", saved);
@@ -296,7 +339,10 @@ export async function applyMove(checkId: string, suggestionId: string): Promise<
     saved,
     cart: after,
     instamartCartToPay: imCart.toPay ?? imCart.total,
-    message: `${move.productName} is in your Instamart cart; ${move.forName} is out of the food cart.`,
+    message:
+      move.scope === "cart"
+        ? `${move.productName} is in your Instamart cart; the delivery cart is cleared.`
+        : `${move.productName} is in your Instamart cart; ${move.forName} is out of the food cart.`,
   };
 }
 

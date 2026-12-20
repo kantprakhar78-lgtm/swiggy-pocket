@@ -1,6 +1,8 @@
+import { daysBetween, monthEnd } from "./dates";
 import { forecastPot, type PotForecast } from "./forecast";
 import { rupees } from "./format";
 import { meaningfulTokens, sharedTokens } from "./text";
+import { dayCheck } from "./streaks";
 import type { Coupon, FoodCart, InstamartProduct, LedgerEntry, MenuItem, Pot } from "./types";
 
 // Thresholds are product decisions, kept here so they are easy to defend.
@@ -50,6 +52,8 @@ export interface CouponSuggestion extends SuggestionBase {
 
 export interface InstamartSuggestion extends SuggestionBase {
   kind: "instamart";
+  /** "line": replaces one dish. "cart": replaces the whole delivery cart (late-night or snack/drink carts). */
+  scope: "line" | "cart";
   forItemId: string;
   forName: string;
   dishLineTotal: number;
@@ -59,7 +63,14 @@ export interface InstamartSuggestion extends SuggestionBase {
   quantityLabel?: string;
 }
 
-export type Suggestion = SwapSuggestion | CouponSuggestion | InstamartSuggestion;
+/** Swap a dish AND apply a coupon that is valid on the cheaper cart. */
+export interface SwapCouponSuggestion extends SuggestionBase {
+  kind: "swap+coupon";
+  swap: SwapSuggestion;
+  coupon: CouponSuggestion;
+}
+
+export type Suggestion = SwapSuggestion | CouponSuggestion | InstamartSuggestion | SwapCouponSuggestion;
 
 export interface CartCheckInput {
   today: string;
@@ -70,7 +81,11 @@ export interface CartCheckInput {
   coupons: Coupon[];
   /** Instamart search results keyed by cart line itemId. */
   instamartMatches: Record<string, InstamartProduct[]>;
+  /** Instamart results that could replace the whole cart (searched for snack/drink or late-night carts). */
+  instamartCartMatches?: InstamartProduct[];
   sources: { menu: Provenance; coupons: Provenance; instamart: Provenance };
+  /** All pots, to judge whether the order keeps the on-track streak. */
+  pots?: Pot[];
 }
 
 export interface CartCheckResult {
@@ -82,6 +97,11 @@ export interface CartCheckResult {
   best: Suggestion | null;
   /** Pot after this order if the best suggestion (with known savings) is taken. */
   potAfterBest: PotForecast | null;
+  /** Days in the month after today (what "leaves ₹X for N days" refers to). */
+  daysAfterToday: number;
+  /** Would today count as an on-track day? (null when pots weren't given) */
+  onTrackAsIs: boolean | null;
+  onTrackAfterBest: boolean | null;
 }
 
 export function verdictFor(cartTotal: number, pot: PotForecast): Verdict {
@@ -187,6 +207,41 @@ export function bestCoupon(cart: FoodCart, coupons: Coupon[], source: Provenance
   return best;
 }
 
+/**
+ * Swap + coupon: the best swap, then the best coupon whose terms we can read
+ * (flat or percent, with its minimum order) on the cheaper cart's item total.
+ * A server-reported discount is for the current cart, so it doesn't count here.
+ */
+export function swapThenCoupon(
+  cart: FoodCart,
+  swaps: SwapSuggestion[],
+  coupons: Coupon[],
+  sources: { menu: Provenance; coupons: Provenance },
+): SwapCouponSuggestion | null {
+  const swap = [...swaps].sort((a, b) => (b.savings ?? 0) - (a.savings ?? 0))[0];
+  if (!swap || swap.savings === null) return null;
+  const itemTotal = rupees(cart.bill.itemTotal - swap.savings);
+  let best: CouponSuggestion | null = null;
+  for (const c of coupons) {
+    if (!c.code || c.applicable === false) continue;
+    if (cart.appliedCoupon && cart.appliedCoupon.toUpperCase() === c.code.toUpperCase()) continue;
+    const { savings, basis } = couponSavings({ ...c, discountAmount: undefined }, itemTotal);
+    if (savings === null || savings <= 0) continue;
+    if (!best || savings > (best.savings ?? 0)) {
+      best = { kind: "coupon", id: `coupon:${c.code}`, savings, source: sources.coupons, code: c.code, title: c.title, description: c.description, basis };
+    }
+  }
+  if (!best) return null;
+  return {
+    kind: "swap+coupon",
+    id: `swap+coupon:${swap.toItemId}+${best.code}`,
+    savings: rupees(swap.savings + (best.savings ?? 0)),
+    source: sources.menu,
+    swap,
+    coupon: best,
+  };
+}
+
 export function findInstamartAlternatives(
   cart: FoodCart,
   matches: Record<string, InstamartProduct[]>,
@@ -204,6 +259,7 @@ export function findInstamartAlternatives(
       if (!best || savings > (best.savings ?? 0)) {
         best = {
           kind: "instamart",
+          scope: "line",
           id: `instamart:${line.itemId}->${p.id}`,
           savings,
           source,
@@ -220,6 +276,34 @@ export function findInstamartAlternatives(
     if (best) out.push(best);
   }
   return out;
+}
+
+/** One Instamart product instead of the whole delivery cart: saves cart to-pay minus its price. */
+export function cartInstamartAlternative(cart: FoodCart, products: InstamartProduct[], source: Provenance): InstamartSuggestion | null {
+  const toPay = rupees(cart.bill.toPay);
+  let best: InstamartSuggestion | null = null;
+  for (const p of products) {
+    if (p.inStock === false || !(p.price > 0)) continue;
+    const savings = rupees(toPay - p.price);
+    if (savings < RULES.minInstamartSaving) continue;
+    if (!best || savings > (best.savings ?? 0)) {
+      best = {
+        kind: "instamart",
+        scope: "cart",
+        id: `instamart:cart->${p.id}`,
+        savings,
+        source,
+        forItemId: "*",
+        forName: "delivery cart",
+        dishLineTotal: toPay,
+        productId: p.id,
+        productName: p.name,
+        productPrice: p.price,
+        quantityLabel: p.quantityLabel,
+      };
+    }
+  }
+  return best;
 }
 
 export function rankSuggestions(list: Suggestion[]): Suggestion[] {
@@ -239,18 +323,24 @@ export function checkCart(input: CartCheckInput): CartCheckResult {
   const potBefore = forecastPot(pot, ledger, today);
   const potAfter = forecastPot(pot, ledger, today, cartTotal);
 
+  const swaps = findSwaps(cart, input.menu, input.sources.menu);
+  const coupon = bestCoupon(cart, input.coupons, input.sources.coupons);
+  const combo = swapThenCoupon(cart, swaps, input.coupons, input.sources);
   const suggestions = rankSuggestions([
-    ...findSwaps(cart, input.menu, input.sources.menu),
-    ...(() => {
-      const c = bestCoupon(cart, input.coupons, input.sources.coupons);
-      return c ? [c] : [];
-    })(),
+    ...(combo ? [combo] : []),
+    ...swaps,
+    ...(coupon ? [coupon] : []),
     ...findInstamartAlternatives(cart, input.instamartMatches, input.sources.instamart),
+    ...(() => {
+      const whole = cartInstamartAlternative(cart, input.instamartCartMatches ?? [], input.sources.instamart);
+      return whole ? [whole] : [];
+    })(),
   ]);
 
   const best = suggestions[0] ?? null;
-  const potAfterBest =
-    best && best.savings !== null ? forecastPot(pot, ledger, today, rupees(cartTotal - best.savings)) : null;
+  const bestTotal = best && best.savings !== null ? rupees(cartTotal - best.savings) : null;
+  const potAfterBest = bestTotal !== null ? forecastPot(pot, ledger, today, bestTotal) : null;
+  const onTrack = (amount: number) => (input.pots ? dayCheck(input.pots, ledger, today, { pot: pot.id, amount }).onTrack : null);
 
   return {
     verdict: verdictFor(cartTotal, potBefore),
@@ -260,5 +350,8 @@ export function checkCart(input: CartCheckInput): CartCheckResult {
     suggestions,
     best,
     potAfterBest,
+    daysAfterToday: daysBetween(today, monthEnd(today)),
+    onTrackAsIs: onTrack(cartTotal),
+    onTrackAfterBest: bestTotal !== null ? onTrack(bestTotal) : null,
   };
 }

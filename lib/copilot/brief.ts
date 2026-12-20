@@ -20,10 +20,18 @@ export interface CartCheckBrief {
     items: { name: string; qty: number; price: string }[];
     coupon_already_applied: string | null;
   };
-  if_ordered_as_is: { pot_left_after: string; over_pot_by: string | null; runs_out_on: string | null };
+  /** Days in the month after today: "leaves ₹300 for 9 days". */
+  days_left_after_today: number;
+  if_ordered_as_is: {
+    pot_left_after: string;
+    over_pot_by: string | null;
+    runs_out_on: string | null;
+    /** Would today still count as an on-track day (keeps the streak)? */
+    keeps_on_track: boolean | null;
+  };
   best_move: MoveBrief | null;
   other_moves: MoveBrief[];
-  if_best_move_taken: { to_pay: string; pot_left_after: string; runs_out_on: string | null } | null;
+  if_best_move_taken: { to_pay: string; pot_left_after: string; runs_out_on: string | null; keeps_on_track: boolean | null } | null;
 }
 
 export interface HomeBrief {
@@ -45,7 +53,14 @@ interface PotBrief {
 type MoveBrief =
   | { type: "swap_dish"; from: string; to: string; saves: string }
   | { type: "coupon"; code: string; title: string | null; saves: string | null }
-  | { type: "instamart_instead"; instead_of: string; product: string; product_price: string; saves: string };
+  | { type: "instamart_instead"; instead_of: string; product: string; product_price: string; saves: string }
+  | { type: "instamart_instead_of_whole_cart"; product: string; product_price: string; delivery_cart_to_pay: string; saves: string }
+  | { type: "swap_dish_and_coupon"; from: string; to: string; to_short: string; code: string; saves: string };
+
+/** "Pizza + Garlic Bread Combo" -> "combo"; other names stay as they are. */
+export function shortDishName(name: string): string {
+  return /\bcombo\b/i.test(name) ? "combo" : name;
+}
 
 function runsOut(f: PotForecast): string | null {
   if (!f.runsOutOn) return null;
@@ -75,11 +90,29 @@ function moveBrief(s: Suggestion): MoveBrief {
         saves: s.savings === null ? null : formatINR(s.savings),
       };
     case "instamart":
+      if (s.scope === "cart") {
+        return {
+          type: "instamart_instead_of_whole_cart",
+          product: s.productName,
+          product_price: formatINR(s.productPrice),
+          delivery_cart_to_pay: formatINR(s.dishLineTotal),
+          saves: formatINR(s.savings ?? 0),
+        };
+      }
       return {
         type: "instamart_instead",
         instead_of: s.forName,
         product: s.productName,
         product_price: formatINR(s.productPrice),
+        saves: formatINR(s.savings ?? 0),
+      };
+    case "swap+coupon":
+      return {
+        type: "swap_dish_and_coupon",
+        from: s.swap.fromName,
+        to: s.swap.toName,
+        to_short: shortDishName(s.swap.toName),
+        code: s.coupon.code,
         saves: formatINR(s.savings ?? 0),
       };
   }
@@ -98,10 +131,12 @@ export function cartCheckBrief(result: CartCheckResult, cart: FoodCart): CartChe
       items: cart.lines.map((l) => ({ name: l.name, qty: l.quantity, price: formatINR(l.lineTotal) })),
       coupon_already_applied: cart.appliedCoupon ?? null,
     },
+    days_left_after_today: result.daysAfterToday,
     if_ordered_as_is: {
       pot_left_after: formatINR(result.potAfter.remaining),
       over_pot_by: over > 0 ? formatINR(over) : null,
       runs_out_on: runsOut(result.potAfter),
+      keeps_on_track: result.onTrackAsIs,
     },
     best_move: best ? moveBrief(best) : null,
     other_moves: result.suggestions.slice(1).map(moveBrief),
@@ -111,6 +146,7 @@ export function cartCheckBrief(result: CartCheckResult, cart: FoodCart): CartChe
             to_pay: formatINR(rupees(result.cartTotal - best.savings)),
             pot_left_after: formatINR(result.potAfterBest.remaining),
             runs_out_on: runsOut(result.potAfterBest),
+            keeps_on_track: result.onTrackAfterBest,
           }
         : null,
   };

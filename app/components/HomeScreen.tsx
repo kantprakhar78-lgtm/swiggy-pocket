@@ -82,15 +82,18 @@ export function HomeScreen() {
       <section className="rounded-2xl bg-white p-4 ring-1 ring-line">
         <div className="flex items-center justify-between">
           <div className="text-[15px] font-extrabold">
-            {streak.current > 0 ? `🔥 ${streak.current}-day on-track streak` : "Streak on pause: back under the line restarts it"}
+            {streak.current > 0 ? `🔥 ${streak.current}-day on-track streak` : "Streak on pause: an on-track day restarts it"}
           </div>
           <Tag kind="engine" />
         </div>
-        <div className="mt-1 text-[12px] text-mute">A day counts when the month&apos;s spend is at or under the pro-rata line. Best: {streak.longest} days.</div>
+        <div className="mt-1 text-[12px] text-mute">A day counts when every pot still has at least half its usual daily amount for each day left. Today counts once you order. Best: {streak.longest} days.</div>
         <div className="mt-3 flex gap-1.5">
           {streak.days.map((d) => (
             <div key={d.date} className="flex flex-1 flex-col items-center gap-1">
-              <div className={`h-7 w-full rounded-md ${d.onTrack ? "bg-swiggy" : "bg-zinc-200"}`} title={`${shortDay(d.date)}: ${inr(d.cumulative)} vs ${inr(d.budgetLine)}`} />
+              <div
+                className={`h-7 w-full rounded-md ${d.pending ? "border border-dashed border-swiggy/60 bg-white" : d.onTrack ? "bg-swiggy" : "bg-zinc-200"}`}
+                title={d.pending ? `${shortDay(d.date)}: today, counts once you order` : `${shortDay(d.date)}: ${d.tightest.label} ${inr(d.tightest.left)} left, needs ${inr(d.tightest.needs)}`}
+              />
               <div className="text-[9px] font-semibold text-mute">{Number(d.date.slice(8))}</div>
             </div>
           ))}

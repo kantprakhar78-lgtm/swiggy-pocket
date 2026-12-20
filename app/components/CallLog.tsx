@@ -94,9 +94,11 @@ export function CallLog({ demo, onClose }: { demo: boolean; onClose?: () => void
           <div key={e.id} className="pop rounded-lg bg-white/[0.04] px-2.5 py-2 ring-1 ring-white/5">
             <div className="flex items-center gap-2">
               <span
-                className={`rounded px-1.5 py-[1px] text-[10px] font-bold uppercase ${e.server === "food" ? "bg-orange-500/20 text-orange-300" : "bg-pink-500/20 text-pink-300"}`}
+                className={`rounded px-1.5 py-[1px] text-[10px] font-bold uppercase ${
+                  e.server === "food" ? "bg-orange-500/20 text-orange-300" : e.server === "copilot" ? "bg-amber-200/20 text-amber-200" : "bg-pink-500/20 text-pink-300"
+                }`}
               >
-                {e.server === "food" ? "food" : "im"}
+                {e.server === "food" ? "food" : e.server === "copilot" ? "copilot" : "im"}
               </span>
               <span className="font-semibold text-white">{e.tool}</span>
               <span className="ml-auto text-zinc-500">{e.ms} ms</span>

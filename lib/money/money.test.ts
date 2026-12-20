@@ -177,10 +177,11 @@ describe("cart check: end to end", () => {
       sources: { menu: src, coupons: src, instamart: { server: "instamart", tool: "t" } },
     });
     expect(r.verdict).toBe("over"); // 381 > 360 remaining
-    expect(r.suggestions.map((s) => s.kind)).toEqual(["swap", "coupon"]);
-    expect(r.best?.savings).toBe(100);
-    expect(r.suggestions[1].savings).toBe(60); // 20% of 329 capped at 60
-    expect(r.potAfterBest?.spent).toBe(1421); // 1140 + 381 - 100
+    expect(r.suggestions.map((s) => s.kind)).toEqual(["swap+coupon", "swap", "coupon"]);
+    expect(r.best?.savings).toBe(145.8); // swap 100 + 20% of the cheaper cart's 229 (45.8, under the 60 cap)
+    expect(r.potAfterBest?.spent).toBe(1375.2); // 1140 + 381 - 145.8
+    expect(r.suggestions[1].savings).toBe(100);
+    expect(r.suggestions[2].savings).toBe(60); // 20% of 329 capped at 60
     expect(r.potAfter.spent).toBe(1521);
   });
 
@@ -196,16 +197,19 @@ describe("streaks and wrapped", () => {
   const pots = [meals, treat, { id: "instamart" as const, label: "Instamart", monthlyLimit: 1500 }];
   // 7000 / 31 = 225.81 per day budget line
 
-  it("counts on-track days ending today", () => {
+  it("counts on-track days ending today; today waits for an order", () => {
+    // Floor for Meals (4000 limit): 0.5 * 4000/31 per day left. Day 1: 1935.48 -> 2000 left is fine.
     const ledger = [
-      entry("2026-12-01", "meals", 900), // off track until the line passes 900 on day 4 (903.23)
-      entry("2026-12-06", "meals", 400), // cumulative 1300 <= 1354.84 on day 6 -> still on track
-      entry("2026-12-07", "meals", 400), // cumulative 1700 > 1580.65 -> off track again on day 7
+      entry("2026-12-01", "meals", 2000), // 2000 left >= 1935.48: on track
+      entry("2026-12-02", "meals", 200), // 1800 left < 1870.97: off track
+      entry("2026-12-03", "treat", 50), // Meals 1800 >= 1806.45? no: still off
     ];
-    const s = onTrackStreak(pots, ledger, "2026-12-10");
-    expect(s.days.map((d) => d.onTrack)).toEqual([false, false, false, true, true, true, false, true, true, true]);
-    expect(s.current).toBe(3); // back under the line on day 8 (1806.45 >= 1700)
-    expect(s.longest).toBe(3);
+    const s = onTrackStreak(pots, ledger, "2026-12-06");
+    // day 4: 1800 >= 1741.94 on; 5 on; 6 has no order yet -> pending, not counted
+    expect(s.days.map((d) => d.onTrack)).toEqual([true, false, false, true, true, true]);
+    expect(s.days.at(-1)?.pending).toBe(true);
+    expect(s.current).toBe(2);
+    expect(s.longest).toBe(2);
   });
 
   it("adds up savings by kind", () => {
@@ -237,5 +241,15 @@ describe("looksPackaged", () => {
     expect(looksPackaged("Chocolate Brownie")).toBe(true);
     expect(looksPackaged("Chicken Dum Biryani")).toBe(false);
     expect(looksPackaged("Paneer Butter Masala")).toBe(false);
+  });
+});
+
+describe("snack and late-night rules", () => {
+  it("spots snack/drink lines and late night", async () => {
+    const { isSnackOrDrink, isLateNight } = await import("./text");
+    expect(isSnackOrDrink("Peri Peri Fries", "Snacks")).toBe(true);
+    expect(isSnackOrDrink("Cold Coffee")).toBe(true);
+    expect(isSnackOrDrink("Large Farmhouse Pizza", "Pizzas")).toBe(false);
+    expect([21, 22, 23, 0, 3, 4].map(isLateNight)).toEqual([false, true, true, true, true, false]);
   });
 });

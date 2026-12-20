@@ -42,7 +42,8 @@ describe("validateCopilotText", () => {
   const brief = makeBrief();
 
   it("accepts a message that only uses figures from the brief", () => {
-    expect(brief.best_move).toMatchObject({ type: "swap_dish", saves: "₹100" });
+    expect(brief.best_move).toMatchObject({ type: "swap_dish_and_coupon", saves: "₹160" });
+    expect(brief.other_moves[0]).toMatchObject({ type: "swap_dish", saves: "₹100" });
     const msg = `This ${brief.cart.to_pay} order blows past your Treat pot. Swap to Egg Biryani and save ₹100 🙌`;
     expect(validateCopilotText(msg, brief)).toEqual({ ok: true });
   });
@@ -77,7 +78,8 @@ describe("templates", () => {
   it("cart template only uses brief figures and passes validation", () => {
     const brief = makeBrief();
     const text = templateMessage(brief);
-    expect(text).toContain("Swap Chicken Dum Biryani for Egg Biryani");
+    expect(text).toContain("Swap to Egg Biryani and apply TRYNEW: you pay ₹1,221.");
+    expect(text).not.toContain("-₹"); // the pot goes negative: don't claim the move "keeps" anything
     expect(validateCopilotText(text, brief)).toEqual({ ok: true });
   });
 

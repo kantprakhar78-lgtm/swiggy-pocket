@@ -7,6 +7,7 @@ import type { Address, FoodCartView, Menu, PlacedOrder, ActiveOrder } from "@/li
 import type { HostelGroup, FeeSplit } from "@/lib/pocket/hostel";
 import { api, ApiError, inr, runsOutDay } from "./api";
 import { usePocket } from "./PocketContext";
+import { useHostelOptIn } from "./useHostelOptIn";
 import { Bar, Button, ErrorNote, POT_COLOR, PoweredBy, Sheet, Spinner, Tag, useDemo, VegMark } from "./ui";
 
 type View = "search" | "menu" | "cart" | "check" | "tracking";
@@ -438,30 +439,26 @@ function MenuRow({ it, qty, busy, disabled, onChange }: { it: MenuItem; qty: num
 function HostelStrip({ restaurantId }: { restaurantId: string }) {
   const [data, setData] = useState<{ group: HostelGroup; split: FeeSplit | null } | null>(null);
   const { cart } = usePocket();
+  const { on } = useHostelOptIn();
   useEffect(() => {
+    if (!on) return;
     api<{ group: HostelGroup; split: FeeSplit | null }>(`/api/hostel?restaurantId=${encodeURIComponent(restaurantId)}`)
       .then(setData)
       .catch(() => setData(null));
-  }, [restaurantId, cart?.bill.deliveryFee]);
-  if (!data) return null;
+  }, [restaurantId, cart?.bill.deliveryFee, on]);
+  if (!on || !data) return null;
   return (
-    <div className="mt-3 rounded-xl bg-violet-50 p-3 ring-1 ring-violet-200">
+    <div className="mt-3 rounded-xl bg-[#FFE7D6] p-3 text-[#282C3F] ring-1 ring-[#FC8019]/30">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex -space-x-2">
-          {data.group.mates.slice(0, 4).map((m) => (
-            <span key={m.name} className="flex h-7 w-7 items-center justify-center rounded-full bg-violet-600 text-[11px] font-bold text-white ring-2 ring-violet-50">
-              {m.name[0]}
-            </span>
-          ))}
-        </div>
-        <div className="flex-1 text-[12.5px] font-semibold text-violet-900">
-          {data.group.mates.length} hostelmates ordering here · closes in {data.group.minutesLeft} min
+        <span className="text-[22px] font-extrabold leading-none text-[#FC8019]">{data.group.orders}</span>
+        <div className="flex-1 text-[12.5px] font-semibold">
+          hostelmates ordering here · group locks in {data.group.minutesLeft} min
         </div>
         <Tag kind="sim" />
       </div>
       {data.split && data.split.deliveryFee > 0 && (
-        <div className="mt-1.5 text-[12px] text-violet-900">
-          Split your <b>{inr(data.split.deliveryFee)}</b> delivery fee {data.split.people} ways: you pay {inr(data.split.yourShare)}. See the Hostel tab.
+        <div className="mt-1.5 text-[12px]">
+          {data.group.riders} riders instead of {data.group.orders}: your <b>{inr(data.split.deliveryFee)}</b> fee splits {data.split.ordersInBundle} ways, you pay {inr(data.split.yourShare)}. See the Hostel tab.
         </div>
       )}
     </div>
@@ -701,7 +698,15 @@ function CheckView({ onBack, onPlaced }: { onBack: () => void; onPlaced: () => v
     setErr(null);
     try {
       const r = await api<{ ok: boolean; message: string; saved?: number; cart: FoodCartView }>("/api/food/move", { body: { checkId: data.id, suggestionId: s.id } });
-      setTaken((t) => ({ ...t, [s.id]: { ok: r.ok, message: r.message, saved: r.saved } }));
+      setTaken((t) => {
+        const next = { ...t, [s.id]: { ok: r.ok, message: r.message, saved: r.saved } };
+        // The combined move already did its swap and coupon: don't offer them again.
+        if (s.kind === "swap+coupon" && r.ok) {
+          next[s.swap.id] = { ok: true, message: "Included in the best move." };
+          next[s.coupon.id] = { ok: true, message: "Included in the best move." };
+        }
+        return next;
+      });
       setCart(r.cart);
     } catch (e) {
       setErr(toErr(e));
@@ -855,6 +860,12 @@ function MoveCard({
     detail = `instead of ${s.fromName} (${inr(s.fromPrice)} → ${inr(s.toPrice)}${s.quantity > 1 ? ` × ${s.quantity}` : ""})`;
     action = "Swap";
     saving = s.savings !== null ? `Save ${inr(s.savings)}` : "";
+  } else if (s.kind === "swap+coupon") {
+    icon = "✨";
+    title = `Swap to ${s.swap.toName} + ${s.coupon.code}`;
+    detail = `instead of ${s.swap.fromName} (${inr(s.swap.fromPrice)} → ${inr(s.swap.toPrice)}), then coupon ${s.coupon.code} on the cheaper cart`;
+    action = "Do both";
+    saving = s.savings !== null ? `Save ${inr(s.savings)}` : "";
   } else if (s.kind === "coupon") {
     icon = "🏷️";
     title = `Apply coupon ${s.code}`;
@@ -864,7 +875,10 @@ function MoveCard({
   } else {
     icon = "🛒";
     title = `${s.productName} on Instamart`;
-    detail = `${inr(s.productPrice)}${s.quantityLabel ? ` for ${s.quantityLabel}` : ""} instead of ${s.forName} at ${inr(s.dishLineTotal)}. Rides your Hostel Run.`;
+    detail =
+      s.scope === "cart"
+        ? `${inr(s.productPrice)} vs ${inr(s.dishLineTotal)} delivery cart${s.quantityLabel ? ` (${s.quantityLabel})` : ""}. Replaces the whole cart; rides your Hostel Run.`
+        : `${inr(s.productPrice)}${s.quantityLabel ? ` for ${s.quantityLabel}` : ""} instead of ${s.forName} at ${inr(s.dishLineTotal)}. Rides your Hostel Run.`;
     action = "Move";
     saving = s.savings !== null ? `Save ${inr(s.savings)}` : "";
   }

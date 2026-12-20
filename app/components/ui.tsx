@@ -51,7 +51,7 @@ export function Tag({
   }
   if (kind === "sim")
     return (
-      <span className={`${base} bg-violet-50 text-violet-700 ring-1 ring-dashed ring-violet-400/50 border border-dashed border-violet-300`} title="Simulated for the prototype: no Swiggy API for this yet">
+      <span className={`${base} bg-[#FFE7D6] text-[#282C3F] border border-dashed border-[#FC8019]/60`} title="Simulated for the prototype: no Swiggy API for this yet">
         Simulated{children ? <span className="normal-case tracking-normal font-medium">· {children}</span> : null}
       </span>
     );
@@ -70,7 +70,7 @@ export function Tag({
   if (kind === "claude")
     return (
       <span className={`${base} bg-orange-50 text-orange-700 ring-1 ring-orange-500/25`} title="Text written by Claude from the engine's numbers, then checked: every ₹ must come from the input">
-        ✦ Claude · words only
+        ✦ Claude
       </span>
     );
   return (

@@ -4,7 +4,7 @@ import { onTrackStreak } from "@/lib/money/streaks";
 import { wrappedStats } from "@/lib/money/wrapped";
 import { nextHostelRun } from "./hostel";
 import { orderPlacementEnabled } from "./flows";
-import { loadState, today } from "./state";
+import { loadState, nowMs, today } from "./state";
 
 export async function pocketSnapshot() {
   const st = await loadState();
@@ -13,6 +13,8 @@ export async function pocketSnapshot() {
   const streak = onTrackStreak(st.pots, st.ledger, day);
   return {
     today: day,
+    /** The app's clock (HH:MM IST): fixed for the demo, so the status bar matches the forecasts. */
+    clock: new Date(nowMs() + 330 * 60_000).toISOString().slice(11, 16),
     pots: summary.pots,
     total: summary.total,
     limits: st.pots,

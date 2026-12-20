@@ -20,7 +20,8 @@ interface Conn {
 export interface CallLogEntry {
   id: number;
   at: string;
-  server: SwiggyServer;
+  /** "copilot": not an MCP call; records whether Claude or the template wrote a message. */
+  server: SwiggyServer | "copilot";
   tool: string;
   /** Arguments with addresses, phone numbers and coordinates masked. */
   args: Record<string, unknown>;
@@ -294,6 +295,19 @@ function pushLog(entry: Omit<CallLogEntry, "id" | "at">) {
   if (isDemo()) return recordVisitCall({ ...entry, at });
   state.log.push({ ...entry, id: ++state.seq, at });
   if (state.log.length > 200) state.log.splice(0, state.log.length - 200);
+}
+
+/** Logs who wrote a copilot message (Claude or the template) in the same panel as the MCP calls. Never the text. */
+export function logCopilot(entry: { source: "llm" | "template"; task: string; ms: number; model?: string; reason?: string; cached?: boolean }) {
+  pushLog({
+    server: "copilot",
+    tool: entry.source === "llm" ? "✦ Claude" : "Template",
+    args: { task: entry.task, ...(entry.model ? { model: entry.model } : {}), ...(entry.cached ? { cached: true } : {}) },
+    ms: entry.ms,
+    ok: true,
+    summary: entry.source === "llm" ? "Claude wrote it; every ₹ checked against the engine's figures" : `template used: ${entry.reason ?? "fallback"}`,
+    attempts: 1,
+  });
 }
 
 export function callLog(sinceId = 0): CallLogEntry[] {

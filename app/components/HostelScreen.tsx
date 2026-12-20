@@ -9,6 +9,7 @@ import { api, ApiError, inr, shortDay } from "./api";
 import { ConnectCard } from "./FoodScreen";
 import { usePocket } from "./PocketContext";
 import { Button, ErrorNote, PoweredBy, Spinner, Tag } from "./ui";
+import { useHostelOptIn } from "./useHostelOptIn";
 
 type Err = { message: string; needsAuth?: boolean; swiggy?: { tool: string; reportId?: string } } | null;
 const toErr = (e: unknown): Err =>
@@ -22,6 +23,7 @@ export function HostelScreen() {
         <div className="text-[13px] font-semibold text-mute">Hostel Mode</div>
         <h1 className="text-[26px] font-extrabold leading-tight">Order like a hostel</h1>
       </header>
+      <GroupOptIn />
       <div className="grid grid-cols-2 rounded-xl bg-white p-1 ring-1 ring-line" role="tablist">
         {(
           [
@@ -45,8 +47,32 @@ export function HostelScreen() {
   );
 }
 
+function GroupOptIn() {
+  const { on, decided, set } = useHostelOptIn();
+  return (
+    <div className="rounded-2xl bg-white px-4 py-3 ring-1 ring-line">
+      <div className="flex items-center justify-between gap-3">
+        <span id="hostel-groups-label" className="text-[14px] font-bold">Show me hostel group orders</span>
+        <button
+          role="switch"
+          aria-checked={on}
+          aria-labelledby="hostel-groups-label"
+          onClick={() => set(!on)}
+          className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${on ? "bg-[#FC8019]" : "bg-zinc-300"}`}
+        >
+          <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${on ? "left-6" : "left-1"}`} />
+        </button>
+      </div>
+      {!decided && (
+        <p className="mt-1 text-[12px] leading-snug text-mute">Off by default. Shows counts only, never names or rooms.</p>
+      )}
+    </div>
+  );
+}
+
 function Together() {
   const { restaurant, cart, setTab } = usePocket();
+  const { on } = useHostelOptIn();
   const restaurantId = cart && !cart.empty && cart.restaurantId ? cart.restaurantId : restaurant?.id;
   const name = cart && !cart.empty && cart.restaurantName ? cart.restaurantName : restaurant?.name;
   const [data, setData] = useState<{ group: HostelGroup; split: FeeSplit | null } | null>(null);
@@ -54,18 +80,27 @@ function Together() {
   const [err, setErr] = useState<Err>(null);
 
   useEffect(() => {
-    if (!restaurantId) return;
+    if (!restaurantId || !on) return;
     api<{ group: HostelGroup; split: FeeSplit | null }>(`/api/hostel?restaurantId=${encodeURIComponent(restaurantId)}`)
       .then(setData)
       .catch((e) => setErr(toErr(e)));
-  }, [restaurantId]);
+  }, [restaurantId, on]);
 
+  if (!on) {
+    return (
+      <div className="rounded-2xl bg-white p-5 text-center ring-1 ring-line">
+        <div className="text-[28px]">🛵</div>
+        <div className="mt-1 text-[15px] font-extrabold">Group orders are off</div>
+        <p className="mt-1 text-[13px] text-ink-soft">Switch on &quot;Show me hostel group orders&quot; above to share one rider and split the delivery fee.</p>
+      </div>
+    );
+  }
   if (!restaurantId) {
     return (
       <div className="rounded-2xl bg-white p-5 text-center ring-1 ring-line">
         <div className="text-[28px]">🛵</div>
-        <div className="mt-1 text-[15px] font-extrabold">See who&apos;s ordering with you</div>
-        <p className="mt-1 text-[13px] text-ink-soft">Pick a restaurant in Food. Pocket shows hostelmates ordering from it and splits one delivery fee.</p>
+        <div className="mt-1 text-[15px] font-extrabold">See how many are ordering with you</div>
+        <p className="mt-1 text-[13px] text-ink-soft">Pick a restaurant in Food. Pocket shows how many hostelmates order from it and splits the delivery fee by rider.</p>
         <Button className="mt-3 w-full" onClick={() => setTab("food")}>
           Find food
         </Button>
@@ -76,32 +111,23 @@ function Together() {
   const { group, split } = data;
   return (
     <div className="space-y-3">
-      <section className="rounded-2xl bg-violet-600 p-4 text-white">
+      <section className="rounded-2xl bg-[#FFE7D6] p-4 text-[#282C3F] ring-1 ring-[#FC8019]/30">
         <div className="flex items-center justify-between">
-          <div className="text-[12px] font-bold uppercase tracking-wide text-white/70">Ordering now</div>
-          <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide">Simulated</span>
+          <div className="text-[12px] font-bold uppercase tracking-wide text-[#282C3F]/60">Ordering now</div>
+          <Tag kind="sim" />
         </div>
-        <div className="mt-1 text-[20px] font-extrabold leading-tight">{name}</div>
-        <div className="mt-0.5 text-[13px] text-white/85">
-          {group.mates.length} hostelmates · group locks in <b>{group.minutesLeft} min</b>
+        <div className="mt-2 flex items-baseline gap-2">
+          <span className="text-[40px] font-extrabold leading-none text-[#FC8019]">{group.orders}</span>
+          <span className="text-[15px] font-bold">hostelmates</span>
         </div>
-        <ul className="mt-3 space-y-1.5">
-          {group.mates.map((m) => (
-            <li key={m.name} className="flex items-center gap-2 text-[13px]">
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/20 text-[12px] font-bold">{m.name[0]}</span>
-              <span className="font-semibold">{m.name}</span>
-              <span className="text-white/70">· {m.block}</span>
-              <span className="ml-auto text-[11.5px] text-white/70">joined {m.joinedMinutesAgo} min ago</span>
-            </li>
-          ))}
-          {joined && (
-            <li className="pop flex items-center gap-2 text-[13px]">
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-swiggy text-[12px] font-bold">You</span>
-              <span className="font-semibold">You</span>
-              <span className="ml-auto text-[11.5px] text-white/70">just now</span>
-            </li>
-          )}
-        </ul>
+        <div className="mt-1 text-[14px] leading-snug">
+          {group.orders} hostelmates ordering from <b>{name}</b> · group locks in <b>{group.minutesLeft} min</b>
+        </div>
+        <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-white/70 px-2.5 py-1 text-[12.5px] font-bold">
+          🛵 {group.orders} hostelmates · {group.riders} riders instead of {group.orders}
+        </div>
+        <p className="mt-2 text-[11.5px] text-[#282C3F]/70">Counts only. Pocket never shows who is ordering or where they live.</p>
+        {joined && <div className="pop mt-2 rounded-lg bg-[#FC8019] px-3 py-1.5 text-[12.5px] font-bold text-white">You&apos;re in: your order rides with {split ? split.ordersInBundle - 1 : 3} others.</div>}
       </section>
 
       <section className="rounded-2xl bg-white p-4 ring-1 ring-line">
@@ -119,15 +145,16 @@ function Together() {
                 <span>{inr(split.deliveryFee)}</span>
               </div>
               <div className="flex justify-between text-ink-soft">
-                <span>Shared by</span>
-                <span>{split.people} people</span>
+                <span>Orders on your rider (max 4)</span>
+                <span>{split.ordersInBundle}</span>
               </div>
               <div className="flex justify-between border-t border-dashed border-line pt-1.5 text-[15px] font-extrabold">
                 <span>Your share</span>
                 <span>{inr(split.yourShare)}</span>
               </div>
             </div>
-            <div className="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-[13px] font-bold text-emerald-800">You save {inr(split.youSave)} on delivery</div>
+            <div className="mt-2 rounded-lg bg-[#FFE7D6] px-3 py-2 text-[13px] font-bold text-[#282C3F]">You save {inr(split.youSave)}</div>
+            <p className="mt-1.5 text-[11.5px] text-mute">Swiggy One / Student Rewards member? You still split small-order and platform fees.</p>
           </>
         ) : (
           <div className="text-[13px] text-mute">
@@ -138,8 +165,8 @@ function Together() {
           {joined ? "Leave the group" : "Join the group order"}
         </Button>
         <p className="mt-2 text-[11px] leading-snug text-mute">
-          Swiggy MCP has no shared-cart or group-order tool yet, so the group and joining are simulated. The fee is your real one from Swiggy; the split is
-          Pocket&apos;s maths. Your own order is still placed on your own cart.
+          Swiggy MCP has no shared-cart or group-order tool yet, so the group and joining are simulated. One rider carries up to 4 orders. The fee is your real one from
+          Swiggy; the split is Pocket&apos;s maths. Your own order is still placed on your own cart.
         </p>
       </section>
     </div>
@@ -162,6 +189,15 @@ function HostelRun() {
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<Err>(null);
   const [imCart, setImCart] = useState<InstamartCartView | null>(null);
+  const [suggested, setSuggested] = useState<InstamartProduct[] | null>(null);
+  const listKey = run?.items.map((i) => i.productId).join(",");
+
+  useEffect(() => {
+    if (servers && !connected("instamart")) return;
+    api<{ products: InstamartProduct[] }>("/api/hostel-run/suggest")
+      .then((r) => setSuggested(r.products))
+      .catch(() => setSuggested([]));
+  }, [listKey, servers, connected]);
 
   const load = useCallback(() => {
     api<RunView>("/api/hostel-run")
@@ -202,7 +238,7 @@ function HostelRun() {
 
   return (
     <div className="space-y-3">
-      <section className="rounded-2xl bg-[#3b0a24] p-4 text-white">
+      <section className="rounded-2xl bg-[#282C3F] p-4 text-white">
         <div className="flex items-center justify-between">
           <div className="text-[12px] font-bold uppercase tracking-wide text-white/70">Next Hostel Run</div>
           <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide">Simulated schedule</span>
@@ -212,6 +248,34 @@ function HostelRun() {
         </div>
         <div className="text-[13px] text-white/85">Hostel gate drop · every Tuesday and Friday · {run.next.joiners} hostelmates in</div>
       </section>
+
+      {suggested && suggested.length > 0 && (
+        <section className="rounded-2xl bg-[#FFE7D6] p-3 ring-1 ring-[#FC8019]/30">
+          <div className="mb-1.5 flex items-center justify-between px-1">
+            <div>
+              <div className="text-[14px] font-extrabold text-[#282C3F]">✦ Pocket suggests</div>
+              <div className="text-[11.5px] text-[#282C3F]/70">Running low? From your usual Instamart buys.</div>
+            </div>
+            <Tag kind="live" tool="your_go_to_items" server="instamart" />
+          </div>
+          <ul className="space-y-1.5">
+            {suggested.map((p) => (
+              <li key={p.id} className="flex items-center gap-2 rounded-xl bg-white px-3 py-2">
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[13.5px] font-semibold">{p.name}</div>
+                  <div className="text-[12px] text-mute">
+                    {p.quantityLabel ? `${p.quantityLabel} · ` : ""}
+                    <b className="text-ink">{inr(p.price)}</b>
+                  </div>
+                </div>
+                <Button tone="soft" className="!px-3 !py-1.5 text-[12.5px]" disabled={!!busy} busy={busy === p.id} onClick={() => post({ action: "add", product: p }, p.id)}>
+                  Add
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <form
         onSubmit={(e) => {

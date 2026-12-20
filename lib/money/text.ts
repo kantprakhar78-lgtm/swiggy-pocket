@@ -55,3 +55,17 @@ export function looksPackaged(dishName: string): boolean {
   const n = ` ${dishName.toLowerCase().replace(/[^a-z0-9 ]+/g, " ")} `;
   return PACKAGED.some((k) => n.includes(` ${k} `) || n.includes(` ${k}s `));
 }
+
+// Menu sections that hold snacks and drinks (Swiggy's category titles vary).
+const SNACK_CATEGORIES = /\b(beverage|drink|shake|juice|coffee|tea|snack|side|starter|fries|dessert|nacho|chips)/i;
+
+/** A cart line that is a snack or a drink: by its menu category, else by its name. */
+export function isSnackOrDrink(name: string, category?: string): boolean {
+  if (category && SNACK_CATEGORIES.test(category)) return true;
+  return looksPackaged(name) || /\b(fries|nachos|shake|cold coffee)\b/i.test(name);
+}
+
+/** Late night in IST: 10 pm to 4 am. */
+export function isLateNight(hour: number): boolean {
+  return hour >= 22 || hour < 4;
+}

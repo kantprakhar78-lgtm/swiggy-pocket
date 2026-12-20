@@ -198,14 +198,8 @@ function Phone({ fit, reserved }: { fit: Fit; reserved: number }) {
 }
 
 function StatusBar() {
-  const [time, setTime] = useState("");
-  useEffect(() => {
-    const set = () =>
-      setTime(new Date().toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: false, timeZone: "Asia/Kolkata" }));
-    set();
-    const t = setInterval(set, 30_000);
-    return () => clearInterval(t);
-  }, []);
+  // The app's own clock (fixed to the demo time), not the viewer's.
+  const time = usePocket().snapshot?.clock ?? "";
   return (
     <div className="relative flex h-[50px] shrink-0 items-center justify-between bg-[#f7f5f2] px-8 pt-2 text-[15px] font-semibold">
       <span className="w-12">{time}</span>

@@ -48,7 +48,7 @@ export function WrappedScreen() {
     <div className="space-y-4 px-5 pb-8 pt-1">
       <header className="flex items-end justify-between">
         <div>
-          <div className="text-[13px] font-semibold text-mute">Pocket Wrapped</div>
+          <div className="text-[13px] font-semibold text-mute">Pocket Wrapped · month-end preview</div>
           <h1 className="text-[26px] font-extrabold leading-tight">{w.monthLabel}</h1>
         </div>
         <Tag kind="engine" />
@@ -56,7 +56,7 @@ export function WrappedScreen() {
 
       <div className="pop relative overflow-hidden rounded-[28px] bg-[#1c1f2b] p-6 text-white shadow-xl">
         <div className="absolute -right-16 -top-16 h-56 w-56 rounded-full bg-swiggy/70 blur-2xl" aria-hidden />
-        <div className="absolute -bottom-20 -left-10 h-56 w-56 rounded-full bg-violet-600/60 blur-2xl" aria-hidden />
+        <div className="absolute -bottom-20 -left-10 h-56 w-56 rounded-full bg-[#FC8019]/50 blur-2xl" aria-hidden />
         <div className="relative">
           <div className="text-[12px] font-extrabold uppercase tracking-[0.2em] text-orange-200">Swiggy Pocket · Wrapped</div>
           <div className="mt-6 text-[15px] font-semibold text-white/80">This month Pocket saved you</div>
