@@ -7,7 +7,7 @@ A prototype for Swiggy's *Food for Thought 2.0* case competition. Swiggy Pocket 
 3. **Hostel Mode.** *Order together* shows hostelmates ordering from the same restaurant and splits the delivery fee. *Hostel Run* is a twice-weekly Instamart delivery to the hostel gate.
 4. **Streaks and Pocket Wrapped.** An on-track streak, plus a monthly card you can share showing what Pocket saved you.
 
-The page shows a 390 px phone with the app, the pitch and the sign-in panel on the left, and a **live log of every Swiggy MCP call** on the right, so a screen recording shows what is real.
+The page shows the app in a phone frame, sized to fill the screen (about 1.2× on a laptop or 1080p screen; edge to edge on a real phone). **How it works** (top right) opens two side panels: the pitch and Swiggy sign-in on the left, and a **live log of every Swiggy MCP call** on the right, so a screen recording can show what is real. The choice is remembered in the browser.
 
 ---
 
@@ -25,7 +25,7 @@ cp .env.example .env.local   # then fill it in, see below
 npm run dev                  # http://localhost:3000
 ```
 
-1. Open <http://localhost:3000> and click **Sign in with Swiggy** on the left panel.
+1. Open <http://localhost:3000>, go to the **Food** tab and tap **Sign in with Swiggy** (also in the left panel under **How it works**).
 2. Sign in on Swiggy's page with your phone number and OTP. One sign-in covers both servers (Food and Instamart).
 3. Once you are redirected back, the server connects to `/food` and `/im` one after the other, calls `listTools()` on each, and logs every tool name with its input schema (`[swiggy-mcp] food.search_restaurants input={…}`). It also writes the lists to `.swiggy/tools-food.json` and `.swiggy/tools-instamart.json`. You can see them at `/api/swiggy/tools`.
 
@@ -57,7 +57,7 @@ Every element carries a badge that says where its data comes from.
 
 | Badge | Meaning | Where |
 |---|---|---|
-| **LIVE** + tool name | A real Swiggy MCP call made server-side. It also shows up in the right-hand log. | Addresses, restaurant search, menus, the Food cart, coupons, applying a coupon, placing and tracking the order, Instamart search and cart |
+| **LIVE** + tool name | A real Swiggy MCP call made server-side. It also shows up in the calls log (**How it works**). | Addresses, restaurant search, menus, the Food cart, coupons, applying a coupon, placing and tracking the order, Instamart search and cart |
 | **POCKET ENGINE** | Deterministic TypeScript in `lib/money`. Never the LLM. | Pots, forecasts, cart-check verdict, savings, fee split, streak, Wrapped |
 | **CLAUDE · WORDS ONLY** | Copilot wording from Claude. It is checked before it is shown. | Copilot boxes on Home and in the cart check |
 | **TEMPLATE** | The deterministic fallback wording | Same boxes, when there is no key, the model refuses, or validation fails |
@@ -149,10 +149,10 @@ POCKET_DEMO=1 POCKET_SECRET=local-demo-secret npm run dev
 
 ## A 2–3 minute demo script
 
-Set `POCKET_TODAY` to a fixed date, then click **Reset to the sample month** on the left panel. Tick **Blur addresses** before recording.
+Set `POCKET_TODAY` to a fixed date, open **How it works** and click **Reset to the sample month** in the left panel. Tick **Blur addresses** before recording. Record in full screen (F11) so the phone is as large as it gets. Keep the panels hidden except when you point at the live calls log.
 
 1. **Pocket tab (20 s).** Three pots. Treat runs out about six days early. The copilot nudge, the streak, and "Money lasts until…".
-2. **Food → "biryani" → a restaurant (20 s).** Point at the live log as `search_restaurants` and `get_restaurant_menu` come in. Add a main and a drink.
+2. **Food → "biryani" → a restaurant (20 s).** Open **How it works** and point at the live log as `search_restaurants` and `get_restaurant_menu` come in, then hide it again. Add a main and a drink.
 3. **Cart → pay from Treat → "Check with Pocket before paying" (40 s).** The verdict ("Over your Treat pot by ₹…"), before and after bars, and the best move. Apply it. The saving shown comes back from Swiggy (`apply_food_coupon` / `get_food_cart`), not from an estimate.
 4. **Re-check → Place order (20 s).** The confirm sheet with the ₹1000 cap and cash-on-delivery wording, then live tracking.
 5. **Hostel tab (30 s).** *Order together* splits the real delivery fee between hostelmates (the group is simulated). *Hostel Run* searches Instamart and syncs the run list into the real Instamart cart.

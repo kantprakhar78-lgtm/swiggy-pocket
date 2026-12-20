@@ -9,7 +9,7 @@ import { api, CALLS_EVENT } from "./api";
  * Live: polls the server's log. Hosted demo: each visitor's calls come back
  * with their own responses (see api.ts), so it listens for those instead.
  */
-export function CallLog({ demo }: { demo: boolean }) {
+export function CallLog({ demo, onClose }: { demo: boolean; onClose?: () => void }) {
   const [entries, setEntries] = useState<CallLogEntry[]>([]);
   const since = useRef(0);
   const box = useRef<HTMLDivElement>(null);
@@ -69,9 +69,20 @@ export function CallLog({ demo }: { demo: boolean }) {
             {demo ? "Server-side · Swiggy's tool names, answered by a test double" : "Server-side · mcp.swiggy.com/food and /im"}
           </div>
         </div>
-        <span className={`flex items-center gap-1.5 text-[11px] ${demo ? "text-zinc-400" : "text-emerald-400"}`}>
-          <span className={`h-2 w-2 animate-pulse rounded-full ${demo ? "bg-zinc-400" : "bg-emerald-400"}`} /> listening
-        </span>
+        <div className="flex shrink-0 items-center gap-3">
+          <span className={`flex items-center gap-1.5 text-[11px] ${demo ? "text-zinc-400" : "text-emerald-400"}`}>
+            <span className={`h-2 w-2 animate-pulse rounded-full ${demo ? "bg-zinc-400" : "bg-emerald-400"}`} /> listening
+          </span>
+          {onClose && (
+            <button
+              onClick={onClose}
+              className="rounded-full px-2 py-1 text-[11px] font-semibold text-zinc-300 ring-1 ring-white/15 hover:bg-white/10"
+              title="Hide the side panels"
+            >
+              Hide ✕
+            </button>
+          )}
+        </div>
       </div>
       <div ref={box} className="flex-1 space-y-2 overflow-y-auto px-3 py-3 font-mono text-[11.5px] leading-snug">
         {entries.length === 0 && (

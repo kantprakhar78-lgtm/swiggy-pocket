@@ -22,6 +22,8 @@ export function Stage({ demo = false }: { demo?: boolean }) {
   );
 }
 
+const PANELS_KEY = "pocket:panels";
+
 function StageInner({ demo }: { demo: boolean }) {
   const { servers } = usePocket();
   const [blur, setBlur] = useState(false);
@@ -34,6 +36,19 @@ function StageInner({ demo }: { demo: boolean }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  // Side panels (pitch, sign-in, live MCP calls) are off by default so the
+  // app itself fills the screen; the choice is remembered in this browser.
+  const [panels, setPanels] = useState(false);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-off read of a saved preference
+    setPanels(localStorage.getItem(PANELS_KEY) === "1");
+  }, []);
+  const togglePanels = () =>
+    setPanels((p) => {
+      localStorage.setItem(PANELS_KEY, p ? "0" : "1");
+      return !p;
+    });
+  const fit = useFit(bannerH, panels);
   const envOf = (server: "food" | "instamart"): SwiggyEnv =>
     demo ? "demo" : (servers?.find((s) => s.server === server)?.env ?? "production");
   const env = { food: envOf("food"), instamart: envOf("instamart") };
@@ -41,28 +56,59 @@ function StageInner({ demo }: { demo: boolean }) {
     <EnvContext.Provider value={env}>
       <main className={`min-h-screen w-full ${blur ? "privacy-blur" : ""}`}>
         {demo && <DemoBanner ref={banner} />}
-        <div className="mx-auto flex max-w-[1400px] items-start justify-center gap-10 px-2 py-4 sm:px-6">
-          <aside className="sticky top-4 hidden w-[310px] shrink-0 xl:block">
+        <div
+          className={`mx-auto flex max-w-[1500px] items-start justify-center ${fit?.bare ? "" : "gap-10 px-4 py-3"} ${fit ? "" : "invisible"}`}
+        >
+          {/* Panels stay mounted when hidden, so the call log keeps every call. */}
+          <aside className={`sticky top-4 w-[310px] shrink-0 ${panels ? "hidden xl:block" : "hidden"}`}>
             <LeftPanel demo={demo} blur={blur} setBlur={setBlur} />
           </aside>
-          <Phone reserved={bannerH} />
-          <aside className="sticky top-4 hidden h-[calc(100vh-32px)] max-h-[864px] w-[360px] shrink-0 lg:block">
-            <CallLog demo={demo} />
+          <Phone fit={fit ?? { bare: false, scale: 1, height: PHONE_H }} reserved={bannerH} />
+          <aside
+            className={`sticky top-4 h-[calc(100vh-32px)] max-h-[864px] w-[360px] shrink-0 ${panels ? "hidden lg:block" : "hidden"}`}
+          >
+            <CallLog demo={demo} onClose={togglePanels} />
           </aside>
         </div>
+        {!fit?.bare && !panels && <PanelsToggle onOpen={togglePanels} top={bannerH + 14} />}
+        {!demo && !panels && !fit?.bare && (
+          <p className="fixed bottom-3 left-4 hidden text-[11px] text-mute lg:block">
+            Swiggy Pocket · student prototype for Food for Thought 2.0, not an official Swiggy app
+          </p>
+        )}
         <UrlNotice />
       </main>
     </EnvContext.Provider>
   );
 }
 
+/**
+ * Top-right button that opens the side panels (wide screens only: they don't
+ * fit beside the phone otherwise). The calls panel has its own Hide button.
+ */
+function PanelsToggle({ onOpen, top }: { onOpen: () => void; top: number }) {
+  return (
+    <button
+      onClick={onOpen}
+      style={{ top }}
+      className="fixed right-4 z-30 hidden items-center gap-2 rounded-full bg-white px-3.5 py-2 text-[12.5px] font-bold text-ink shadow-md ring-1 ring-line hover:bg-[#fff6ef] lg:flex"
+    >
+      <span className="h-2 w-2 rounded-full bg-swiggy" />
+      How it works · Swiggy MCP calls
+    </button>
+  );
+}
+
 /** Shown on every screen size: the side panels are hidden on small screens. */
 function DemoBanner({ ref }: { ref: React.Ref<HTMLDivElement> }) {
   return (
-    <div ref={ref} className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-center text-[12.5px] leading-snug text-amber-900">
+    <div ref={ref} className="border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-center text-[12px] leading-snug text-amber-900 sm:py-2 sm:text-[12.5px]">
       <span className="mr-1.5 rounded-full bg-amber-200/70 px-2 py-[2px] text-[10.5px] font-bold uppercase tracking-wide">Demo</span>
-      Test data shaped like Swiggy&apos;s MCP tools: invented restaurants, prices and coupons, and nothing is sent to Swiggy. Student
-      prototype, not an official Swiggy app.{" "}
+      <span className="sm:hidden">Test data, nothing is sent to Swiggy. Student prototype, not an official Swiggy app. </span>
+      <span className="hidden sm:inline">
+        Test data shaped like Swiggy&apos;s MCP tools: invented restaurants, prices and coupons, and nothing is sent to Swiggy. Student
+        prototype, not an official Swiggy app.{" "}
+      </span>
       <a href={CODE_URL} target="_blank" rel="noreferrer" className="whitespace-nowrap font-bold underline underline-offset-2">
         Code ↗
       </a>
@@ -70,38 +116,81 @@ function DemoBanner({ ref }: { ref: React.Ref<HTMLDivElement> }) {
   );
 }
 
-/** Scale the phone to fit the window, below the demo banner when there is one. */
-function useFitScale(reserved: number): number {
-  const [scale, setScale] = useState(1);
-  useLayoutEffect(() => {
-    const fit = () =>
-      setScale(Math.min(1, (window.innerHeight - 32 - reserved) / PHONE_H, (window.innerWidth - 16) / PHONE_W));
-    fit();
-    window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
-  }, [reserved]);
-  return scale;
+interface Fit {
+  /** Phone-sized screen: show the app edge to edge, without the drawn phone. */
+  bare: boolean;
+  scale: number;
+  /** Drawn phone's height before scaling: 864 (19.5:9) down to 700 (about 16:9). */
+  height: number;
 }
 
-function Phone({ reserved }: { reserved: number }) {
-  const scale = useFitScale(reserved);
+const MAX_SCALE = 1.6;
+/** Size the app should reach where it can: 1.2x reads well in a screen recording. */
+const TARGET_SCALE = 1.2;
+const MIN_PHONE_H = 700;
+const BARE_BELOW = 520;
+
+/**
+ * Size the phone to the window. Readable text comes first: on short screens
+ * (laptops) the drawn phone gets shorter, down to about 16:9, rather than the
+ * whole app shrinking. Tall screens get the full-height phone, up to 1.6x.
+ * Leaves room for the side panels when they are open. Null until measured,
+ * so the first paint doesn't jump.
+ */
+function useFit(reserved: number, panels: boolean): Fit | null {
+  const [fit, setFit] = useState<Fit | null>(null);
+  useLayoutEffect(() => {
+    const calc = () => {
+      const w = window.innerWidth;
+      if (w < BARE_BELOW) return setFit({ bare: true, scale: 1, height: PHONE_H });
+      const avail = window.innerHeight - 24 - reserved;
+      const side = !panels ? 0 : w >= 1280 ? 310 + 360 + 80 : w >= 1024 ? 360 + 40 : 0;
+      const byWidth = (w - 32 - side) / PHONE_W;
+      const fullHeight = avail / PHONE_H;
+      const shorter = Math.min(TARGET_SCALE, avail / MIN_PHONE_H);
+      const scale = Math.max(0.4, Math.min(MAX_SCALE, byWidth, Math.max(fullHeight, shorter)));
+      const height = Math.max(MIN_PHONE_H, Math.min(PHONE_H, Math.floor(avail / scale)));
+      setFit({ bare: false, scale, height });
+    };
+    calc();
+    window.addEventListener("resize", calc);
+    return () => window.removeEventListener("resize", calc);
+  }, [reserved, panels]);
+  return fit;
+}
+
+function Phone({ fit, reserved }: { fit: Fit; reserved: number }) {
   const { tab } = usePocket();
+  const screen = (
+    <>
+      <div id="phone-scroll" className="phone-scroll relative flex-1 overflow-y-auto">
+        {tab === "home" && <HomeScreen />}
+        {tab === "food" && <FoodScreen />}
+        {tab === "hostel" && <HostelScreen />}
+        {tab === "wrapped" && <WrappedScreen />}
+      </div>
+      <TabBar />
+      <div id="phone-overlay" />
+    </>
+  );
+  if (fit.bare) {
+    // On a real phone the app is the whole screen: no bezel, no fake status bar.
+    return (
+      <div style={{ height: `calc(100dvh - ${reserved}px)` }} className="relative flex w-full flex-col overflow-hidden bg-[#f7f5f2]">
+        {screen}
+      </div>
+    );
+  }
+  const { scale, height } = fit;
   return (
-    <div style={{ width: PHONE_W * scale, height: PHONE_H * scale }} className="shrink-0">
+    <div style={{ width: PHONE_W * scale, height: height * scale }} className="shrink-0">
       <div
-        style={{ width: PHONE_W, height: PHONE_H, transform: `scale(${scale})`, transformOrigin: "top left" }}
+        style={{ width: PHONE_W, height, transform: `scale(${scale})`, transformOrigin: "top left" }}
         className="rounded-[58px] bg-[#0d0d10] p-[10px] shadow-[0_30px_80px_-20px_rgba(0,0,0,0.45)] ring-1 ring-black"
       >
         <div className="relative flex h-full flex-col overflow-hidden rounded-[48px] bg-[#f7f5f2]">
           <StatusBar />
-          <div id="phone-scroll" className="phone-scroll relative flex-1 overflow-y-auto">
-            {tab === "home" && <HomeScreen />}
-            {tab === "food" && <FoodScreen />}
-            {tab === "hostel" && <HostelScreen />}
-            {tab === "wrapped" && <WrappedScreen />}
-          </div>
-          <TabBar />
-          <div id="phone-overlay" />
+          {screen}
         </div>
       </div>
     </div>
