@@ -1,36 +1,156 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Swiggy Pocket: flex more, spend less
 
-## Getting Started
+A prototype for Swiggy's *Food for Thought 2.0* case competition. Swiggy Pocket is an AI copilot inside Swiggy for students living in hostels. It has four parts:
 
-First, run the development server:
+1. **Budget pots.** Monthly Meals, Treat and Instamart budgets, each with a "money lasts until…" forecast.
+2. **AI cart check.** Before you pay, Pocket checks the live Swiggy cart against the pot and offers the best move: a cheaper dish from the same menu, a Swiggy coupon, or the same item cheaper on Instamart.
+3. **Hostel Mode.** *Order together* shows hostelmates ordering from the same restaurant and splits the delivery fee. *Hostel Run* is a twice-weekly Instamart delivery to the hostel gate.
+4. **Streaks and Pocket Wrapped.** An on-track streak, plus a monthly card you can share showing what Pocket saved you.
+
+The page shows a 390 px phone with the app, the pitch and the sign-in panel on the left, and a **live log of every Swiggy MCP call** on the right, so a screen recording shows what is real.
+
+---
+
+## Run it
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+```bash
+cp .env.example .env.local   # then fill it in, see below
+```
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm run dev                  # http://localhost:3000
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. Open <http://localhost:3000> and click **Sign in with Swiggy** on the left panel.
+2. Sign in on Swiggy's page with your phone number and OTP. One sign-in covers both servers (Food and Instamart).
+3. Once you are redirected back, the server connects to `/food` and `/im` one after the other, calls `listTools()` on each, and logs every tool name with its input schema (`[swiggy-mcp] food.search_restaurants input={…}`). It also writes the lists to `.swiggy/tools-food.json` and `.swiggy/tools-instamart.json`. You can see them at `/api/swiggy/tools`.
 
-## Learn More
+### Environment
 
-To learn more about Next.js, take a look at the following resources:
+| Variable | What it does |
+|---|---|
+| `ANTHROPIC_API_KEY` | Claude writes the copilot's wording. You can run `ant auth login` once instead of setting a key. With neither, the copilot uses its template messages, labelled **TEMPLATE**. |
+| `POCKET_SECRET` | 16+ characters. Encrypts the Swiggy OAuth tokens at rest (AES-256-GCM, `.swiggy/*.enc`). Swiggy's docs say tokens must not sit on disk in plain text, so without this they stay in memory and you sign in again after each restart. |
+| `APP_BASE_URL` | Default `http://localhost:3000`. The OAuth redirect is `APP_BASE_URL/api/swiggy/callback`. |
+| `SWIGGY_ALLOW_ORDER_PLACEMENT` | `place_food_order` is blocked unless this is `true`. **On production this places a real cash-on-delivery order.** |
+| `SWIGGY_FOOD_MCP_URL`, `SWIGGY_INSTAMART_MCP_URL` | Default `https://mcp.swiggy.com/food` and `/im`. Point them at staging (`https://mcp-staging.swiggy.com/…`) or at the local test double. The app shows a **LIVE**, **STAGING** or **MOCK** badge to match. |
+| `POCKET_TODAY` | Pins "today" (`YYYY-MM-DD`) so every take of the demo shows the same month. |
+| `ANTHROPIC_MODEL`, `POCKET_COPILOT=template`, `SWIGGY_CLIENT_NAME` | Optional overrides. |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### Checks
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```bash
+npm test && npm run typecheck && npm run lint && npm run build
+```
 
-## Deploy on Vercel
+The unit tests cover the money engine (forecast, swaps, coupons, streaks, Wrapped), the copilot's amount validator, and the Swiggy result normalisers against payloads shaped like the documented output schemas.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+---
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## What's real on screen
+
+Every element carries a badge that says where its data comes from.
+
+| Badge | Meaning | Where |
+|---|---|---|
+| **LIVE** + tool name | A real Swiggy MCP call made server-side. It also shows up in the right-hand log. | Addresses, restaurant search, menus, the Food cart, coupons, applying a coupon, placing and tracking the order, Instamart search and cart |
+| **POCKET ENGINE** | Deterministic TypeScript in `lib/money`. Never the LLM. | Pots, forecasts, cart-check verdict, savings, fee split, streak, Wrapped |
+| **CLAUDE · WORDS ONLY** | Copilot wording from Claude. It is checked before it is shown. | Copilot boxes on Home and in the cart check |
+| **TEMPLATE** | The deterministic fallback wording | Same boxes, when there is no key, the model refuses, or validation fails |
+| **SIMULATED** | Swiggy has no API for this yet | Hostelmates in *Order together* (but the fee being split is the real delivery fee from your cart); the Hostel Run schedule |
+| **SAMPLE DATA** | The seeded first 18 days of the month, so the forecast has history | Home "Recent", Wrapped |
+
+### The copilot rule
+
+The model never does money maths. `lib/copilot/brief.ts` builds a JSON brief: pot state, the live cart, and candidate swaps, coupons and Instamart items, all taken from MCP, with every amount already formatted as `₹…`. Claude returns one short message (`lib/copilot/copilot.ts`). `lib/copilot/validate.ts` then rejects the message if any ₹ amount in it is not in the brief, or if it names a coupon code that is not in the brief. A rejected message is replaced with the template message (`lib/copilot/templates.ts`). The model is `claude-opus-5-5` at low effort, with the API's server-side refusal fallback turned on.
+
+---
+
+## How the Swiggy MCP integration works
+
+This follows Swiggy's developer docs (Authenticate, Connect with the MCP SDK, Read tool results, Errors, Rate limits, Order food, Order groceries):
+
+- **Auth.** OAuth 2.1 with PKCE (S256), dynamic client registration, scope `mcp:tools`. The `@modelcontextprotocol/sdk` client discovers the authorization server from the 401's `resource_metadata`. One token is shared by `/food` and `/im`, and refresh tokens rotate. See `lib/swiggy/oauth.ts` and `app/api/swiggy/{connect,callback}`.
+- **Transport.** `StreamableHTTPClientTransport` in stateless JSON mode. Sessions are opened one server at a time, never in parallel. All calls happen in route handlers; the browser only talks to `/api/*`. See `lib/swiggy/mcp.ts`.
+- **Tool discovery.** No tool name is guessed. Each call checks the tool appears in that server's `listTools()` result, and fails with a clear error if it is missing.
+- **Results.** Read `structuredContent` first, then the JSON text envelope. `isError` or `success:false` throws `SwiggyToolError`, which carries Swiggy's `reportId`.
+- **Retries.** Retryable errors (429 and `Retry-After`, 5xx, -32000, -32603, timeouts) back off from 500 ms, doubling to 8 s, with up to 5 retries. `place_food_order` is **never** retried. If it fails, Pocket checks `get_food_orders(activeOnly)` and reports "uncertain" instead of ordering twice.
+- **Orders.** An explicit confirm sheet comes first. Swiggy's ₹1000 cap is enforced, and the cart is re-read just before the order (a changed total is refused). Payment is cash on delivery only, with Swiggy's wording: "pay in the Swiggy app any time until delivery, or on delivery". Tracking polls at most every 10 s.
+- **Privacy.** The call log masks addresses, phone numbers and coordinates, and never logs response bodies. Addresses are cached in memory.
+- **Brand.** "Powered by Swiggy" and "Powered by Instamart" badges use the square logos on discovery, cart and tracking screens. There is no "official app" claim.
+
+### Adapter map
+
+| Pocket function | Swiggy tool |
+|---|---|
+| `food.getAddresses` | `get_addresses` |
+| `food.searchRestaurants` | `search_restaurants` |
+| `food.getMenu` / `getMenuPages` | `get_restaurant_menu` |
+| `food.addToCart` / `setCartItems` | `update_food_cart` (absolute quantities, one restaurant per cart) |
+| `food.getCart` | `get_food_cart` |
+| `food.flushCart` | `flush_food_cart` |
+| `food.listCoupons` | `fetch_food_coupons` |
+| `food.applyCoupon` | `apply_food_coupon` (applied only if `coupon_discount > 0`) |
+| `food.placeOrder` | `place_food_order` (never retried) |
+| `food.getActiveOrders` / `trackOrder` | `get_food_orders` / `track_food_order` |
+| `instamart.getInstamartAddresses` | `get_addresses` |
+| `instamart.searchProducts` | `search_products` |
+| `instamart.getInstamartCart` | `get_cart` |
+| `instamart.addToInstamartCart` / `setInstamartCart` | `update_cart` (whole list) / `clear_cart` |
+| `instamart.goToItems` | `your_go_to_items` |
+
+---
+
+## Rehearse without a Swiggy account
+
+`scripts/mock-swiggy-mcp.mjs` is a **local test double**, not Swiggy. It speaks the same protocol: Streamable HTTP, and OAuth with DCR and PKCE through an auto-approve page. Its payloads have the documented shapes, with made-up restaurants and products. The app labels everything from it **MOCK**.
+
+```bash
+npm run mock:swiggy
+```
+
+```bash
+SWIGGY_FOOD_MCP_URL=http://localhost:4010/food SWIGGY_INSTAMART_MCP_URL=http://localhost:4010/im SWIGGY_ALLOW_ORDER_PLACEMENT=true POCKET_SECRET=rehearsal-secret-123 npm run dev
+```
+
+Don't record the competition video against the mock: the badges will say MOCK.
+
+---
+
+## A 2–3 minute demo script
+
+Set `POCKET_TODAY` to a fixed date, then click **Reset to the sample month** on the left panel. Tick **Blur addresses** before recording.
+
+1. **Pocket tab (20 s).** Three pots. Treat runs out about six days early. The copilot nudge, the streak, and "Money lasts until…".
+2. **Food → "biryani" → a restaurant (20 s).** Point at the live log as `search_restaurants` and `get_restaurant_menu` come in. Add a main and a drink.
+3. **Cart → pay from Treat → "Check with Pocket before paying" (40 s).** The verdict ("Over your Treat pot by ₹…"), before and after bars, and the best move. Apply it. The saving shown comes back from Swiggy (`apply_food_coupon` / `get_food_cart`), not from an estimate.
+4. **Re-check → Place order (20 s).** The confirm sheet with the ₹1000 cap and cash-on-delivery wording, then live tracking.
+5. **Hostel tab (30 s).** *Order together* splits the real delivery fee between hostelmates (the group is simulated). *Hostel Run* searches Instamart and syncs the run list into the real Instamart cart.
+6. **Wrapped (15 s).** Rupees saved, the streak, and Share, which gives a PNG.
+
+---
+
+## Limits (by design, for a prototype)
+
+- **Dishes with size or add-on options** (`hasVariants`) cannot be added from Pocket: their schemas aren't documented. They show "add in the Swiggy app".
+- **Hostelmates and the Hostel Run schedule are simulated.** Swiggy MCP has no shared-cart or scheduled-delivery tool. Both would need new Swiggy APIs.
+- **Instamart checkout is left to the Swiggy app.** Pocket fills the real Instamart cart; it doesn't call `checkout`.
+- **Pocket's own state** (pots, ledger, Hostel Run list) lives in `.swiggy/pocket.json` for a single local user. It is gitignored.
+- **Production checklist**, if this went further: apply at Swiggy's `/access` page with this video, use an HTTPS redirect, move token storage to a KMS-backed store, and get a DPA for LLM inference outside India (the brief sent to Claude holds no address or phone number, only dish names and amounts).
+
+## Layout
+
+```
+app/                 UI (phone frame, screens) and route handlers under app/api
+lib/money/           deterministic money engine + tests
+lib/copilot/         brief → Claude → validator → template fallback
+lib/swiggy/          MCP client, OAuth, Food + Instamart adapters, normalisers
+lib/pocket/          app flows (cart check, moves, order), state, hostel sim
+scripts/             local Swiggy MCP test double
+```
+
+*Not an official Swiggy app. A student prototype built on Swiggy's public MCP servers.*

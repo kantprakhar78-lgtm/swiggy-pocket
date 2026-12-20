@@ -1,0 +1,293 @@
+"use client";
+
+import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { api } from "./api";
+import { CallLog } from "./CallLog";
+import { FoodScreen } from "./FoodScreen";
+import { HomeScreen } from "./HomeScreen";
+import { HostelScreen } from "./HostelScreen";
+import { PocketProvider, usePocket, type Tab } from "./PocketContext";
+import { Button, EnvContext, Tag } from "./ui";
+import { WrappedScreen } from "./WrappedScreen";
+
+const PHONE_W = 410;
+const PHONE_H = 864;
+
+export function Stage() {
+  return (
+    <PocketProvider>
+      <StageInner />
+    </PocketProvider>
+  );
+}
+
+function StageInner() {
+  const { servers } = usePocket();
+  const [blur, setBlur] = useState(false);
+  const env = {
+    food: servers?.find((s) => s.server === "food")?.env ?? "production",
+    instamart: servers?.find((s) => s.server === "instamart")?.env ?? "production",
+  };
+  return (
+    <EnvContext.Provider value={env}>
+      <main className={`min-h-screen w-full ${blur ? "privacy-blur" : ""}`}>
+        <div className="mx-auto flex max-w-[1400px] items-start justify-center gap-10 px-6 py-4">
+          <aside className="sticky top-4 hidden w-[310px] shrink-0 xl:block">
+            <LeftPanel blur={blur} setBlur={setBlur} />
+          </aside>
+          <Phone />
+          <aside className="sticky top-4 hidden h-[calc(100vh-32px)] max-h-[864px] w-[360px] shrink-0 lg:block">
+            <CallLog />
+          </aside>
+        </div>
+        <UrlNotice />
+      </main>
+    </EnvContext.Provider>
+  );
+}
+
+function useFitScale(): number {
+  const [scale, setScale] = useState(1);
+  useLayoutEffect(() => {
+    const fit = () => setScale(Math.min(1, (window.innerHeight - 32) / PHONE_H));
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, []);
+  return scale;
+}
+
+function Phone() {
+  const scale = useFitScale();
+  const { tab } = usePocket();
+  return (
+    <div style={{ width: PHONE_W * scale, height: PHONE_H * scale }} className="shrink-0">
+      <div
+        style={{ width: PHONE_W, height: PHONE_H, transform: `scale(${scale})`, transformOrigin: "top left" }}
+        className="rounded-[58px] bg-[#0d0d10] p-[10px] shadow-[0_30px_80px_-20px_rgba(0,0,0,0.45)] ring-1 ring-black"
+      >
+        <div className="relative flex h-full flex-col overflow-hidden rounded-[48px] bg-[#f7f5f2]">
+          <StatusBar />
+          <div id="phone-scroll" className="phone-scroll relative flex-1 overflow-y-auto">
+            {tab === "home" && <HomeScreen />}
+            {tab === "food" && <FoodScreen />}
+            {tab === "hostel" && <HostelScreen />}
+            {tab === "wrapped" && <WrappedScreen />}
+          </div>
+          <TabBar />
+          <div id="phone-overlay" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function StatusBar() {
+  const [time, setTime] = useState("");
+  useEffect(() => {
+    const set = () =>
+      setTime(new Date().toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: false, timeZone: "Asia/Kolkata" }));
+    set();
+    const t = setInterval(set, 30_000);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <div className="relative flex h-[50px] shrink-0 items-center justify-between bg-[#f7f5f2] px-8 pt-2 text-[15px] font-semibold">
+      <span className="w-12">{time}</span>
+      <div className="absolute left-1/2 top-[10px] h-[30px] w-[110px] -translate-x-1/2 rounded-full bg-black" />
+      <span className="flex items-center gap-1.5" aria-hidden>
+        <svg width="18" height="12" viewBox="0 0 18 12">
+          <rect x="0" y="8" width="3" height="4" rx="1" fill="currentColor" />
+          <rect x="5" y="5" width="3" height="7" rx="1" fill="currentColor" />
+          <rect x="10" y="2.5" width="3" height="9.5" rx="1" fill="currentColor" />
+          <rect x="15" y="0" width="3" height="12" rx="1" fill="currentColor" />
+        </svg>
+        <svg width="26" height="13" viewBox="0 0 26 13">
+          <rect x="0.5" y="0.5" width="22" height="12" rx="3.5" stroke="currentColor" fill="none" opacity="0.4" />
+          <rect x="2" y="2" width="16" height="9" rx="2" fill="currentColor" />
+          <rect x="24" y="4" width="2" height="5" rx="1" fill="currentColor" opacity="0.4" />
+        </svg>
+      </span>
+    </div>
+  );
+}
+
+const TABS: Array<{ id: Tab; label: string; icon: ReactNode }> = [
+  {
+    id: "home",
+    label: "Pocket",
+    icon: (
+      <path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5v-9ZM15 12h5" />
+    ),
+  },
+  { id: "food", label: "Food", icon: <path d="M6 3v8a2 2 0 0 0 2 2v8M10 3v6M6 7h4M17 3c-1.7 0-3 2-3 5s1.3 4 3 4v9" /> },
+  { id: "hostel", label: "Hostel", icon: <path d="M3 21V9l9-5 9 5v12M9 21v-6h6v6M3 21h18" /> },
+  { id: "wrapped", label: "Wrapped", icon: <path d="M12 3l2.6 5.6L20 9.3l-4 4.1.9 5.6L12 16.4 7.1 19l.9-5.6-4-4.1 5.4-.7L12 3Z" /> },
+];
+
+function TabBar() {
+  const { tab, setTab } = usePocket();
+  return (
+    <nav className="flex h-[78px] shrink-0 items-start justify-around border-t border-line bg-white px-2 pt-2" aria-label="Pocket sections">
+      {TABS.map((t) => (
+        <button
+          key={t.id}
+          onClick={() => {
+            setTab(t.id);
+            document.getElementById("phone-scroll")?.scrollTo({ top: 0 });
+          }}
+          className={`flex w-20 flex-col items-center gap-1 rounded-xl py-1 text-[11px] font-bold ${tab === t.id ? "text-swiggy" : "text-mute"}`}
+          aria-current={tab === t.id ? "page" : undefined}
+        >
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            {t.icon}
+          </svg>
+          {t.label}
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+function LeftPanel({ blur, setBlur }: { blur: boolean; setBlur: (b: boolean) => void }) {
+  const { servers, refreshServers, setSnapshot, setCart, setRestaurant, bumpMoney } = usePocket();
+  const [busy, setBusy] = useState(false);
+  const anyConnected = servers?.some((s) => s.connected);
+  return (
+    <div className="space-y-5">
+      <div>
+        <div className="flex items-center gap-2">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-swiggy text-[20px] font-black text-white">P</div>
+          <div>
+            <div className="text-[22px] font-extrabold leading-tight">Swiggy Pocket</div>
+            <div className="text-[13px] font-semibold text-swiggy-dark">flex more, spend less</div>
+          </div>
+        </div>
+        <p className="mt-3 text-[13.5px] leading-relaxed text-ink-soft">
+          An AI copilot inside Swiggy for hostel students: budget pots that say when the money runs out, a cart check before you pay, and
+          hostel-scale ordering. Built on Swiggy&apos;s Food and Instamart MCP servers.
+        </p>
+      </div>
+
+      <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-line">
+        <div className="mb-2 text-[12px] font-bold uppercase tracking-wide text-mute">Swiggy MCP</div>
+        {(servers ?? [
+          { server: "food", connected: false, needsAuth: false, url: "", env: "production" as const },
+          { server: "instamart", connected: false, needsAuth: false, url: "", env: "production" as const },
+        ]).map((s) => (
+          <div key={s.server} className="flex items-center justify-between py-1 text-[13px]">
+            <span className="font-semibold">{s.server === "food" ? "Food · /food" : "Instamart · /im"}</span>
+            <span className={`flex items-center gap-1.5 ${s.connected ? "text-emerald-700" : "text-mute"}`}>
+              <span className={`h-2 w-2 rounded-full ${s.connected ? "bg-emerald-500" : servers ? "bg-zinc-300" : "bg-zinc-200 animate-pulse"}`} />
+              {servers ? (s.connected ? `${s.toolCount} tools${s.env !== "production" ? ` (${s.env})` : ""}` : s.needsAuth ? "not signed in" : "offline") : "checking…"}
+            </span>
+          </div>
+        ))}
+        {servers?.some((s) => !s.connected && !s.needsAuth && s.error) && (
+          <div className="mt-1 text-[11.5px] text-red-700">{servers.find((s) => s.error)?.error}</div>
+        )}
+        <div className="mt-3 flex gap-2">
+          {!anyConnected ? (
+            <a href="/api/swiggy/connect" className="flex-1 rounded-xl bg-swiggy px-3 py-2.5 text-center text-[13px] font-bold text-white hover:bg-swiggy-dark">
+              Sign in with Swiggy
+            </a>
+          ) : (
+            <Button
+              tone="soft"
+              className="flex-1 !py-2 text-[12.5px]"
+              onClick={async () => {
+                await api("/api/swiggy/disconnect", { method: "POST" });
+                setCart(null);
+                setRestaurant(null);
+                await refreshServers();
+              }}
+            >
+              Sign out of Swiggy
+            </Button>
+          )}
+        </div>
+        <div className="mt-2 text-[11px] leading-snug text-mute">
+          OAuth 2.1 + PKCE with your Swiggy phone number. One sign-in covers both servers; tokens never reach the browser.
+        </div>
+      </div>
+
+      <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-line">
+        <div className="mb-2 text-[12px] font-bold uppercase tracking-wide text-mute">What&apos;s real on screen</div>
+        <ul className="space-y-2 text-[12.5px] text-ink-soft">
+          <li className="flex items-start gap-2">
+            <Tag kind="live" /> <span>a real Swiggy MCP tool call (named on the badge)</span>
+          </li>
+          <li className="flex items-start gap-2">
+            <Tag kind="engine" /> <span>deterministic TypeScript maths, never the LLM</span>
+          </li>
+          <li className="flex items-start gap-2">
+            <Tag kind="claude" /> <span>wording only; every ₹ is checked against the engine&apos;s numbers</span>
+          </li>
+          <li className="flex items-start gap-2">
+            <Tag kind="sim" /> <span>prototype-only: Swiggy has no API for it yet</span>
+          </li>
+          <li className="flex items-start gap-2">
+            <Tag kind="sample" /> <span>seeded history for the first days of the month</span>
+          </li>
+        </ul>
+      </div>
+
+      <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-line">
+        <div className="mb-2 text-[12px] font-bold uppercase tracking-wide text-mute">Recording</div>
+        <label className="flex cursor-pointer items-center justify-between text-[13px] font-semibold">
+          Blur addresses
+          <input type="checkbox" className="h-4 w-4 accent-[#fc8019]" checked={blur} onChange={(e) => setBlur(e.target.checked)} />
+        </label>
+        <Button
+          tone="ghost"
+          className="mt-2 w-full !justify-start !px-0 !py-1 text-[13px]"
+          busy={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              setSnapshot(await api("/api/pocket/reset", { method: "POST" }));
+              bumpMoney();
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          Reset to the sample month
+        </Button>
+      </div>
+      <p className="text-[11px] leading-snug text-mute">
+        Student prototype for Swiggy Food for Thought 2.0. Not an official Swiggy app.
+      </p>
+    </div>
+  );
+}
+
+function UrlNotice() {
+  const { refreshServers } = usePocket();
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search);
+    const ok = p.get("swiggy");
+    const err = p.get("swiggy_error");
+    if (!ok && !err) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-off read of the OAuth redirect
+    setMsg(err ? { ok: false, text: `Swiggy sign-in failed: ${err}` } : { ok: true, text: "Signed in with Swiggy. Food and Instamart are connected." });
+    window.history.replaceState(null, "", "/");
+    void refreshServers();
+  }, [refreshServers]);
+  // Own effect: re-running the one above (new refreshServers identity, Strict
+  // Mode) must not cancel the timer, or the toast would stay up for good.
+  useEffect(() => {
+    if (!msg) return;
+    const t = setTimeout(() => setMsg(null), msg.ok ? 4000 : 9000);
+    return () => clearTimeout(t);
+  }, [msg]);
+  if (!msg) return null;
+  return (
+    <div
+      className={`pop fixed left-1/2 top-4 z-50 -translate-x-1/2 rounded-xl px-4 py-2.5 text-[13px] font-semibold shadow-lg ${msg.ok ? "bg-emerald-600 text-white" : "bg-red-600 text-white"}`}
+    >
+      {msg.text}
+    </div>
+  );
+}

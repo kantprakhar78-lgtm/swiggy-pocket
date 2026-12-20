@@ -1,8 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
   cacheComponents: true,
+  // Hide the idle dev badge so it doesn't show in the screen recording.
+  devIndicators: false,
   partialPrefetching: true,
   turbopack: {
     rules: {

@@ -1,0 +1,93 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import type { CallLogEntry } from "@/lib/swiggy/mcp";
+import { api } from "./api";
+
+/** Right-hand panel: every real MCP call the server makes, as it happens. */
+export function CallLog() {
+  const [entries, setEntries] = useState<CallLogEntry[]>([]);
+  const since = useRef(0);
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let stop = false;
+    const tick = async () => {
+      try {
+        const r = await api<{ entries: CallLogEntry[]; last: number }>(`/api/swiggy/log?since=${since.current}`);
+        if (stop) return;
+        if (r.last < since.current) {
+          // The server restarted and its ids began again: start the panel over.
+          since.current = 0;
+          setEntries([]);
+        } else if (r.entries.length) {
+          since.current = r.entries[r.entries.length - 1].id;
+          setEntries((e) => {
+            const seen = new Set(e.map((x) => x.id));
+            return [...e, ...r.entries.filter((x) => !seen.has(x.id))].slice(-60);
+          });
+        }
+      } catch {
+        /* dev server restarting */
+      }
+      if (!stop) setTimeout(tick, 1200);
+    };
+    void tick();
+    return () => {
+      stop = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    box.current?.scrollTo({ top: box.current.scrollHeight, behavior: "smooth" });
+  }, [entries.length]);
+
+  return (
+    <div className="flex h-full flex-col rounded-2xl bg-[#14161f] text-zinc-200 shadow-xl ring-1 ring-black/40">
+      <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+        <div>
+          <div className="text-[13px] font-bold text-white">Live Swiggy MCP calls</div>
+          <div className="text-[11px] text-zinc-400">Server-side · mcp.swiggy.com/food and /im</div>
+        </div>
+        <span className="flex items-center gap-1.5 text-[11px] text-emerald-400">
+          <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" /> listening
+        </span>
+      </div>
+      <div ref={box} className="flex-1 space-y-2 overflow-y-auto px-3 py-3 font-mono text-[11.5px] leading-snug">
+        {entries.length === 0 && (
+          <div className="px-1 py-6 text-center text-zinc-500">
+            No calls yet. Connect Swiggy and search for food: each tool call shows up here.
+          </div>
+        )}
+        {entries.map((e) => (
+          <div key={e.id} className="pop rounded-lg bg-white/[0.04] px-2.5 py-2 ring-1 ring-white/5">
+            <div className="flex items-center gap-2">
+              <span
+                className={`rounded px-1.5 py-[1px] text-[10px] font-bold uppercase ${e.server === "food" ? "bg-orange-500/20 text-orange-300" : "bg-pink-500/20 text-pink-300"}`}
+              >
+                {e.server === "food" ? "food" : "im"}
+              </span>
+              <span className="font-semibold text-white">{e.tool}</span>
+              <span className="ml-auto text-zinc-500">{e.ms} ms</span>
+            </div>
+            {Object.keys(e.args).length > 0 && <div className="mt-1 break-all text-zinc-400">{compactArgs(e.args)}</div>}
+            <div className={`mt-1 ${e.ok ? "text-emerald-300" : "text-red-300"}`}>
+              {e.ok ? `→ ${e.summary ?? "ok"}` : `✕ ${e.error}`}
+              {e.attempts > 1 && <span className="text-zinc-500"> · {e.attempts} attempts</span>}
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="border-t border-white/10 px-4 py-2 text-[10.5px] text-zinc-500">
+        Addresses, phone numbers and coordinates are masked. Responses are not logged.
+      </div>
+    </div>
+  );
+}
+
+function compactArgs(args: Record<string, unknown>): string {
+  const s = Object.entries(args)
+    .map(([k, v]) => `${k}=${typeof v === "string" ? v : JSON.stringify(v)}`)
+    .join(" ");
+  return s.length > 180 ? `${s.slice(0, 177)}…` : s;
+}

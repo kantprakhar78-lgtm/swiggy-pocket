@@ -39,3 +39,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Swiggy OAuth tokens, discovered tool lists and local Pocket state
+.swiggy/
+!.env.example
