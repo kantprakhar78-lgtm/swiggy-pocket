@@ -1,43 +1,53 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "./api";
 import { CallLog } from "./CallLog";
 import { FoodScreen } from "./FoodScreen";
 import { HomeScreen } from "./HomeScreen";
 import { HostelScreen } from "./HostelScreen";
 import { PocketProvider, usePocket, type Tab } from "./PocketContext";
-import { Button, EnvContext, Tag } from "./ui";
+import { Button, EnvContext, Tag, type SwiggyEnv } from "./ui";
 import { WrappedScreen } from "./WrappedScreen";
 
 const PHONE_W = 410;
 const PHONE_H = 864;
+const CODE_URL = "https://github.com/kantprakhar78-lgtm/swiggy-pocket";
 
-export function Stage() {
+export function Stage({ demo = false }: { demo?: boolean }) {
   return (
     <PocketProvider>
-      <StageInner />
+      <StageInner demo={demo} />
     </PocketProvider>
   );
 }
 
-function StageInner() {
+function StageInner({ demo }: { demo: boolean }) {
   const { servers } = usePocket();
   const [blur, setBlur] = useState(false);
-  const env = {
-    food: servers?.find((s) => s.server === "food")?.env ?? "production",
-    instamart: servers?.find((s) => s.server === "instamart")?.env ?? "production",
-  };
+  const banner = useRef<HTMLDivElement>(null);
+  const [bannerH, setBannerH] = useState(0);
+  useLayoutEffect(() => {
+    const el = banner.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setBannerH(el.offsetHeight));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const envOf = (server: "food" | "instamart"): SwiggyEnv =>
+    demo ? "demo" : (servers?.find((s) => s.server === server)?.env ?? "production");
+  const env = { food: envOf("food"), instamart: envOf("instamart") };
   return (
     <EnvContext.Provider value={env}>
       <main className={`min-h-screen w-full ${blur ? "privacy-blur" : ""}`}>
-        <div className="mx-auto flex max-w-[1400px] items-start justify-center gap-10 px-6 py-4">
+        {demo && <DemoBanner ref={banner} />}
+        <div className="mx-auto flex max-w-[1400px] items-start justify-center gap-10 px-2 py-4 sm:px-6">
           <aside className="sticky top-4 hidden w-[310px] shrink-0 xl:block">
-            <LeftPanel blur={blur} setBlur={setBlur} />
+            <LeftPanel demo={demo} blur={blur} setBlur={setBlur} />
           </aside>
-          <Phone />
+          <Phone reserved={bannerH} />
           <aside className="sticky top-4 hidden h-[calc(100vh-32px)] max-h-[864px] w-[360px] shrink-0 lg:block">
-            <CallLog />
+            <CallLog demo={demo} />
           </aside>
         </div>
         <UrlNotice />
@@ -46,19 +56,35 @@ function StageInner() {
   );
 }
 
-function useFitScale(): number {
+/** Shown on every screen size: the side panels are hidden on small screens. */
+function DemoBanner({ ref }: { ref: React.Ref<HTMLDivElement> }) {
+  return (
+    <div ref={ref} className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-center text-[12.5px] leading-snug text-amber-900">
+      <span className="mr-1.5 rounded-full bg-amber-200/70 px-2 py-[2px] text-[10.5px] font-bold uppercase tracking-wide">Demo</span>
+      Test data shaped like Swiggy&apos;s MCP tools: invented restaurants, prices and coupons, and nothing is sent to Swiggy. Student
+      prototype, not an official Swiggy app.{" "}
+      <a href={CODE_URL} target="_blank" rel="noreferrer" className="whitespace-nowrap font-bold underline underline-offset-2">
+        Code ↗
+      </a>
+    </div>
+  );
+}
+
+/** Scale the phone to fit the window, below the demo banner when there is one. */
+function useFitScale(reserved: number): number {
   const [scale, setScale] = useState(1);
   useLayoutEffect(() => {
-    const fit = () => setScale(Math.min(1, (window.innerHeight - 32) / PHONE_H));
+    const fit = () =>
+      setScale(Math.min(1, (window.innerHeight - 32 - reserved) / PHONE_H, (window.innerWidth - 16) / PHONE_W));
     fit();
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
-  }, []);
+  }, [reserved]);
   return scale;
 }
 
-function Phone() {
-  const scale = useFitScale();
+function Phone({ reserved }: { reserved: number }) {
+  const scale = useFitScale(reserved);
   const { tab } = usePocket();
   return (
     <div style={{ width: PHONE_W * scale, height: PHONE_H * scale }} className="shrink-0">
@@ -149,7 +175,7 @@ function TabBar() {
   );
 }
 
-function LeftPanel({ blur, setBlur }: { blur: boolean; setBlur: (b: boolean) => void }) {
+function LeftPanel({ demo, blur, setBlur }: { demo: boolean; blur: boolean; setBlur: (b: boolean) => void }) {
   const { servers, refreshServers, setSnapshot, setCart, setRestaurant, bumpMoney } = usePocket();
   const [busy, setBusy] = useState(false);
   const anyConnected = servers?.some((s) => s.connected);
@@ -179,43 +205,71 @@ function LeftPanel({ blur, setBlur }: { blur: boolean; setBlur: (b: boolean) => 
             <span className="font-semibold">{s.server === "food" ? "Food · /food" : "Instamart · /im"}</span>
             <span className={`flex items-center gap-1.5 ${s.connected ? "text-emerald-700" : "text-mute"}`}>
               <span className={`h-2 w-2 rounded-full ${s.connected ? "bg-emerald-500" : servers ? "bg-zinc-300" : "bg-zinc-200 animate-pulse"}`} />
-              {servers ? (s.connected ? `${s.toolCount} tools${s.env !== "production" ? ` (${s.env})` : ""}` : s.needsAuth ? "not signed in" : "offline") : "checking…"}
+              {servers
+                ? s.connected
+                  ? `${s.toolCount} tools${s.env !== "production" ? ` (${s.env === "demo" ? "test double" : s.env})` : ""}`
+                  : s.needsAuth
+                    ? "not signed in"
+                    : "offline"
+                : "checking…"}
             </span>
           </div>
         ))}
         {servers?.some((s) => !s.connected && !s.needsAuth && s.error) && (
           <div className="mt-1 text-[11.5px] text-red-700">{servers.find((s) => s.error)?.error}</div>
         )}
-        <div className="mt-3 flex gap-2">
-          {!anyConnected ? (
-            <a href="/api/swiggy/connect" className="flex-1 rounded-xl bg-swiggy px-3 py-2.5 text-center text-[13px] font-bold text-white hover:bg-swiggy-dark">
-              Sign in with Swiggy
+        {demo ? (
+          <div className="mt-2 space-y-2 text-[11.5px] leading-snug text-ink-soft">
+            <p>
+              This hosted copy answers Swiggy&apos;s tool names (search_restaurants, update_food_cart, place_food_order…) from a test
+              double with invented data. Sign-in is off and orders are pretend.
+            </p>
+            <p>
+              Run it locally to connect the real Food and Instamart MCP servers: OAuth 2.1 + PKCE with your Swiggy phone number.
+            </p>
+            <a href={CODE_URL} target="_blank" rel="noreferrer" className="inline-block font-bold text-swiggy-dark hover:underline">
+              Code and setup on GitHub ↗
             </a>
-          ) : (
-            <Button
-              tone="soft"
-              className="flex-1 !py-2 text-[12.5px]"
-              onClick={async () => {
-                await api("/api/swiggy/disconnect", { method: "POST" });
-                setCart(null);
-                setRestaurant(null);
-                await refreshServers();
-              }}
-            >
-              Sign out of Swiggy
-            </Button>
-          )}
-        </div>
-        <div className="mt-2 text-[11px] leading-snug text-mute">
-          OAuth 2.1 + PKCE with your Swiggy phone number. One sign-in covers both servers; tokens never reach the browser.
-        </div>
+          </div>
+        ) : (
+          <>
+            <div className="mt-3 flex gap-2">
+              {!anyConnected ? (
+                <a href="/api/swiggy/connect" className="flex-1 rounded-xl bg-swiggy px-3 py-2.5 text-center text-[13px] font-bold text-white hover:bg-swiggy-dark">
+                  Sign in with Swiggy
+                </a>
+              ) : (
+                <Button
+                  tone="soft"
+                  className="flex-1 !py-2 text-[12.5px]"
+                  onClick={async () => {
+                    await api("/api/swiggy/disconnect", { method: "POST" });
+                    setCart(null);
+                    setRestaurant(null);
+                    await refreshServers();
+                  }}
+                >
+                  Sign out of Swiggy
+                </Button>
+              )}
+            </div>
+            <div className="mt-2 text-[11px] leading-snug text-mute">
+              OAuth 2.1 + PKCE with your Swiggy phone number. One sign-in covers both servers; tokens never reach the browser.
+            </div>
+          </>
+        )}
       </div>
 
       <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-line">
         <div className="mb-2 text-[12px] font-bold uppercase tracking-wide text-mute">What&apos;s real on screen</div>
         <ul className="space-y-2 text-[12.5px] text-ink-soft">
           <li className="flex items-start gap-2">
-            <Tag kind="live" /> <span>a real Swiggy MCP tool call (named on the badge)</span>
+            <Tag kind="live" />{" "}
+            <span>
+              {demo
+                ? "a Swiggy MCP tool call (named on the badge), answered here by the test double"
+                : "a real Swiggy MCP tool call (named on the badge)"}
+            </span>
           </li>
           <li className="flex items-start gap-2">
             <Tag kind="engine" /> <span>deterministic TypeScript maths, never the LLM</span>
@@ -233,11 +287,17 @@ function LeftPanel({ blur, setBlur }: { blur: boolean; setBlur: (b: boolean) => 
       </div>
 
       <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-line">
-        <div className="mb-2 text-[12px] font-bold uppercase tracking-wide text-mute">Recording</div>
-        <label className="flex cursor-pointer items-center justify-between text-[13px] font-semibold">
-          Blur addresses
-          <input type="checkbox" className="h-4 w-4 accent-[#fc8019]" checked={blur} onChange={(e) => setBlur(e.target.checked)} />
-        </label>
+        <div className="mb-2 text-[12px] font-bold uppercase tracking-wide text-mute">{demo ? "Your copy" : "Recording"}</div>
+        {demo ? (
+          <p className="text-[11.5px] leading-snug text-ink-soft">
+            Your pots, carts and orders are kept in this browser only, so other visitors never see them.
+          </p>
+        ) : (
+          <label className="flex cursor-pointer items-center justify-between text-[13px] font-semibold">
+            Blur addresses
+            <input type="checkbox" className="h-4 w-4 accent-[#fc8019]" checked={blur} onChange={(e) => setBlur(e.target.checked)} />
+          </label>
+        )}
         <Button
           tone="ghost"
           className="mt-2 w-full !justify-start !px-0 !py-1 text-[13px]"

@@ -1,5 +1,6 @@
 import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { type NextRequest } from "next/server";
+import { isDemo } from "@/lib/demo/visitor";
 import { isSwiggyServer, SERVERS, serverUrl } from "@/lib/swiggy/config";
 import { connection, dropConnection } from "@/lib/swiggy/mcp";
 import { SwiggyOAuthProvider } from "@/lib/swiggy/oauth";
@@ -12,6 +13,7 @@ import { SwiggyOAuthProvider } from "@/lib/swiggy/oauth";
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
   const fail = (msg: string) => Response.redirect(new URL(`/?swiggy_error=${encodeURIComponent(msg)}`, request.url));
+  if (isDemo()) return fail("sign-in is off in the hosted demo");
 
   const error = params.get("error");
   if (error) return fail(`${error}: ${params.get("error_description") ?? ""}`.trim());

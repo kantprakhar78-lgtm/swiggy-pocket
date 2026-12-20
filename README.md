@@ -121,6 +121,32 @@ Don't record the competition video against the mock: the badges will say MOCK.
 
 ---
 
+## Hosted demo (Vercel)
+
+The public link runs in **demo mode** (`POCKET_DEMO=1`), so judges can click through without a Swiggy account. It is not the real integration:
+
+- **Swiggy is replaced by the same test double**, run inside the app and reached over MCP's in-memory transport (`lib/demo/fake-swiggy.mjs`). The MCP client, tool names, adapters, cart check and money engine are the same code as the live version.
+- **Nothing reaches Swiggy.** Sign-in is off, and "Place order" goes to the test double. Badges read **DEMO**, and a notice at the top says so on every screen size.
+- **Each visitor gets their own copy.** Pots, carts and orders live in a signed, compressed cookie (`lib/demo/visitor.ts`), so no visitor sees another's data and no server storage is needed. The calls panel is fed by the tool calls each response made.
+- **Why not real Swiggy from Vercel:** Swiggy's v1 access is invite-based and only allowlisted redirect URIs can sign in (`http://localhost` is allowed for local development). A hosted URL would need Swiggy to add it.
+
+Environment variables for the hosted demo:
+
+| Variable | Value |
+| --- | --- |
+| `POCKET_DEMO` | `1` |
+| `POCKET_SECRET` | 16+ random characters; signs the visitor cookie |
+| `POCKET_TODAY` | optional, e.g. `2026-12-19`, so the sample month looks the same |
+| `ANTHROPIC_API_KEY` | optional; without it the copilot uses its template messages, labelled TEMPLATE |
+
+To try demo mode locally:
+
+```bash
+POCKET_DEMO=1 POCKET_SECRET=local-demo-secret npm run dev
+```
+
+---
+
 ## A 2–3 minute demo script
 
 Set `POCKET_TODAY` to a fixed date, then click **Reset to the sample month** on the left panel. Tick **Blur addresses** before recording.
@@ -139,7 +165,7 @@ Set `POCKET_TODAY` to a fixed date, then click **Reset to the sample month** on 
 - **Dishes with size or add-on options** (`hasVariants`) cannot be added from Pocket: their schemas aren't documented. They show "add in the Swiggy app".
 - **Hostelmates and the Hostel Run schedule are simulated.** Swiggy MCP has no shared-cart or scheduled-delivery tool. Both would need new Swiggy APIs.
 - **Instamart checkout is left to the Swiggy app.** Pocket fills the real Instamart cart; it doesn't call `checkout`.
-- **Pocket's own state** (pots, ledger, Hostel Run list) lives in `.swiggy/pocket.json` for a single local user. It is gitignored.
+- **Pocket's own state** (pots, ledger, Hostel Run list) lives in `.swiggy/pocket.json` for a single local user. It is gitignored. In demo mode it lives in each visitor's cookie instead.
 - **Production checklist**, if this went further: apply at Swiggy's `/access` page with this video, use an HTTPS redirect, move token storage to a KMS-backed store, and get a DPA for LLM inference outside India (the brief sent to Claude holds no address or phone number, only dish names and amounts).
 
 ## Layout
@@ -150,7 +176,8 @@ lib/money/           deterministic money engine + tests
 lib/copilot/         brief → Claude → validator → template fallback
 lib/swiggy/          MCP client, OAuth, Food + Instamart adapters, normalisers
 lib/pocket/          app flows (cart check, moves, order), state, hostel sim
-scripts/             local Swiggy MCP test double
+lib/demo/            test double data and tools, per-visitor cookie state (demo mode)
+scripts/             local Swiggy MCP test double (HTTP + OAuth)
 ```
 
 *Not an official Swiggy app. A student prototype built on Swiggy's public MCP servers.*

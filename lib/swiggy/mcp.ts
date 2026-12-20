@@ -3,6 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { CallToolResultSchema, McpError, type CallToolResult, type Tool } from "@modelcontextprotocol/sdk/types.js";
+import { isDemo, recordVisitCall, visitor } from "@/lib/demo/visitor";
 import { SERVER_LABEL, SERVERS, serverUrl, type SwiggyServer } from "./config";
 import { hasSwiggyTokens, SwiggyOAuthProvider } from "./oauth";
 import { writeJson } from "./store";
@@ -75,6 +76,7 @@ async function listAllTools(client: Client): Promise<Tool[]> {
 }
 
 async function openConnection(server: SwiggyServer): Promise<Conn> {
+  if (isDemo()) return openDemoConnection(server);
   if (!(await hasSwiggyTokens())) throw new SwiggyAuthRequired(server);
 
   // authProvider: the SDK reads the token on every request and refreshes it on a 401.
@@ -92,6 +94,41 @@ async function openConnection(server: SwiggyServer): Promise<Conn> {
   const tools = await listAllTools(client);
   await recordDiscovery(server, client, tools);
   return { client, tools };
+}
+
+/**
+ * Demo mode: the same MCP client, talking over an in-memory transport to an
+ * in-process MCP server that serves the test double (lib/demo/fake-swiggy.mjs).
+ * Each tool call runs against the calling visitor's own state.
+ */
+async function openDemoConnection(server: SwiggyServer): Promise<Conn> {
+  const [{ InMemoryTransport }, { Server }, types, fake] = await Promise.all([
+    import("@modelcontextprotocol/sdk/inMemory.js"),
+    import("@modelcontextprotocol/sdk/server/index.js"),
+    import("@modelcontextprotocol/sdk/types.js"),
+    import("@/lib/demo/fake-swiggy.mjs"),
+  ]);
+  const tools = fake.fakeTools(server, { orderPrefix: "DEMO" });
+  const mcpServer = new Server({ name: `pocket-demo-${server}`, version: "0.0.0-demo" }, { capabilities: { tools: {} } });
+  mcpServer.setRequestHandler(types.ListToolsRequestSchema, async () => ({
+    tools: Object.entries(tools).map(([name, [inputSchema]]) => ({
+      name,
+      description: `Test double of Swiggy ${SERVER_LABEL[server]} ${name}`,
+      inputSchema,
+    })),
+  }));
+  mcpServer.setRequestHandler(types.CallToolRequestSchema, async (req) => {
+    const tool = tools[req.params.name];
+    if (!tool) return fake.unknownTool(req.params.name);
+    return tool[1]((req.params.arguments ?? {}) as Record<string, unknown>, visitor().swiggy);
+  });
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await mcpServer.connect(serverSide);
+  const client = new Client({ name: "swiggy-pocket", version: "0.1.0" });
+  await client.connect(clientSide);
+  const listed = await listAllTools(client);
+  console.log(`[swiggy-mcp] demo: ${SERVER_LABEL[server]} test double in-process, ${listed.length} tools`);
+  return { client, tools: listed };
 }
 
 /** Logs every tool name + input schema and saves them to .swiggy/tools-<server>.json. */
@@ -252,7 +289,10 @@ function redactArgs(args: Record<string, unknown>): Record<string, unknown> {
 }
 
 function pushLog(entry: Omit<CallLogEntry, "id" | "at">) {
-  state.log.push({ ...entry, id: ++state.seq, at: new Date().toISOString() });
+  const at = new Date().toISOString();
+  // Demo mode: per visitor, returned with the response (there is no shared log).
+  if (isDemo()) return recordVisitCall({ ...entry, at });
+  state.log.push({ ...entry, id: ++state.seq, at });
   if (state.log.length > 200) state.log.splice(0, state.log.length - 200);
 }
 
@@ -341,6 +381,7 @@ export async function callTool<T = unknown>(
 // ---------------------------------------------------------------------------
 
 export async function discoverAll(): Promise<void> {
+  if (isDemo()) return;
   for (const server of SERVERS) {
     try {
       await connection(server);
@@ -358,7 +399,7 @@ export interface ServerStatus {
   server: SwiggyServer;
   url: string;
   /** production = mcp.swiggy.com; anything else is shown as such in the UI, never as live. */
-  env: "production" | "staging" | "other";
+  env: "production" | "staging" | "other" | "demo";
   connected: boolean;
   needsAuth: boolean;
   toolCount?: number;
@@ -368,9 +409,10 @@ export interface ServerStatus {
 export async function serverStatuses(): Promise<ServerStatus[]> {
   const out: ServerStatus[] = [];
   for (const server of SERVERS) {
-    const url = String(serverUrl(server));
+    const demo = isDemo();
+    const url = demo ? "in-process test double" : String(serverUrl(server));
     const host = serverUrl(server).hostname;
-    const env = host === "mcp.swiggy.com" ? "production" : host === "mcp-staging.swiggy.com" ? "staging" : "other";
+    const env = demo ? "demo" : host === "mcp.swiggy.com" ? "production" : host === "mcp-staging.swiggy.com" ? "staging" : "other";
     try {
       const conn = await connection(server);
       out.push({ server, url, env, connected: true, needsAuth: false, toolCount: conn.tools.length });

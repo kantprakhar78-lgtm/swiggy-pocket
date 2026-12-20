@@ -1,4 +1,5 @@
 import "server-only";
+import { withVisitor } from "@/lib/demo/visitor";
 import { SwiggyAuthRequired, SwiggyToolError } from "@/lib/swiggy/mcp";
 import { PocketError } from "./flows";
 
@@ -18,12 +19,15 @@ export function errorResponse(err: unknown): Response {
   return Response.json({ error: (err as Error)?.message || "Something went wrong" }, { status: 500 });
 }
 
+/** Runs a route body and answers with JSON. In demo mode it runs with the visitor's cookie state. */
 export async function json<T>(fn: () => Promise<T>): Promise<Response> {
-  try {
-    return Response.json(await fn());
-  } catch (err) {
-    return errorResponse(err);
-  }
+  return withVisitor(async () => {
+    try {
+      return Response.json(await fn());
+    } catch (err) {
+      return errorResponse(err);
+    }
+  });
 }
 
 export async function body<T>(request: Request): Promise<Partial<T>> {

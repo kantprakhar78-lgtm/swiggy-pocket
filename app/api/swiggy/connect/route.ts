@@ -1,5 +1,6 @@
 import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { type NextRequest } from "next/server";
+import { isDemo } from "@/lib/demo/visitor";
 import { isSwiggyServer, serverUrl } from "@/lib/swiggy/config";
 import { dropConnection } from "@/lib/swiggy/mcp";
 import { prepareFreshSignIn, SwiggyOAuthProvider } from "@/lib/swiggy/oauth";
@@ -8,6 +9,7 @@ import { prepareFreshSignIn, SwiggyOAuthProvider } from "@/lib/swiggy/oauth";
 // Starts Swiggy's OAuth 2.1 + PKCE sign-in (discovery, dynamic client
 // registration, authorize) and sends the browser to Swiggy's login page.
 export async function GET(request: NextRequest) {
+  if (isDemo()) return Response.redirect(new URL(`/?swiggy_error=${encodeURIComponent("sign-in is off in the hosted demo")}`, request.url));
   const server = request.nextUrl.searchParams.get("server") ?? "food";
   if (!isSwiggyServer(server)) return Response.json({ error: "unknown server" }, { status: 400 });
 

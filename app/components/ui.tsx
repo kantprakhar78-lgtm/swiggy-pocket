@@ -3,8 +3,13 @@
 import { createContext, useContext, useEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-export type SwiggyEnv = "production" | "staging" | "other";
+export type SwiggyEnv = "production" | "staging" | "other" | "demo";
 export const EnvContext = createContext<{ food: SwiggyEnv; instamart: SwiggyEnv }>({ food: "production", instamart: "production" });
+
+/** Hosted demo: Swiggy is the built-in test double and nothing reaches Swiggy. */
+export function useDemo(): boolean {
+  return useContext(EnvContext).food === "demo";
+}
 
 /**
  * Provenance labels. Every number or item on screen carries one:
@@ -25,10 +30,19 @@ export function Tag({
   const env = useContext(EnvContext)[server];
   const base = "inline-flex items-center gap-1 rounded-full px-2 py-[3px] text-[10px] font-bold uppercase tracking-wide leading-none whitespace-nowrap";
   if (kind === "live") {
-    const label = env === "production" ? "Live" : env === "staging" ? "Staging" : "Mock";
+    const label = env === "production" ? "Live" : env === "staging" ? "Staging" : env === "demo" ? "Demo" : "Mock";
     const tone = env === "production" ? "bg-emerald-50 text-emerald-700 ring-emerald-600/20" : "bg-zinc-100 text-zinc-600 ring-zinc-400/30";
     return (
-      <span className={`${base} ring-1 ${tone}`} title={tool ? `Real Swiggy MCP call: ${server}.${tool}` : "Real Swiggy MCP data"}>
+      <span
+        className={`${base} ring-1 ${tone}`}
+        title={
+          env === "demo"
+            ? `Demo: ${server}.${tool ?? "tool"} on the built-in test double (a real Swiggy MCP call when run locally)`
+            : tool
+              ? `Real Swiggy MCP call: ${server}.${tool}`
+              : "Real Swiggy MCP data"
+        }
+      >
         <span className={`h-1.5 w-1.5 rounded-full ${env === "production" ? "bg-emerald-500" : "bg-zinc-400"}`} />
         {label}
         {tool && <span className="font-mono normal-case tracking-normal font-medium">· {tool}</span>}

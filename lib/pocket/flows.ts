@@ -4,7 +4,8 @@ import { checkCart, type Suggestion } from "@/lib/money/cartCheck";
 import { rupees } from "@/lib/money/format";
 import { instamartQueryFor, looksPackaged } from "@/lib/money/text";
 import type { InstamartProduct, LedgerEntry, PotId } from "@/lib/money/types";
-import { cartCheckBrief } from "@/lib/copilot/brief";
+import { cartCheckBrief, type CartCheckBrief } from "@/lib/copilot/brief";
+import { isDemo } from "@/lib/demo/visitor";
 import {
   applyCoupon,
   flushCart,
@@ -25,7 +26,7 @@ import {
 } from "@/lib/swiggy/food";
 import { addToInstamartCart, getInstamartAddresses, searchProducts, type InstamartRef } from "@/lib/swiggy/instamart";
 import { SwiggyAuthRequired, SwiggyToolError } from "@/lib/swiggy/mcp";
-import { addPendingSaving, resetJourney, session, type CheckRecord } from "./session";
+import { addPendingSaving, caches, journey, resetJourney, type CheckRecord } from "./session";
 import { loadState, potById, today, updateState } from "./state";
 
 export class PocketError extends Error {
@@ -44,25 +45,26 @@ export class PocketError extends Error {
 const ADDRESS_TTL = 30 * 60_000;
 
 export async function foodAddresses(refresh = false): Promise<{ book: AddressBook; selectedId?: string }> {
-  const s = session();
-  const cached = s.addresses.food;
+  const c = caches();
+  const cached = c.addresses.food;
   if (!cached || refresh || Date.now() - cached.fetchedAt > ADDRESS_TTL) {
-    s.addresses.food = { book: await getAddresses(), fetchedAt: Date.now() };
+    c.addresses.food = { book: await getAddresses(), fetchedAt: Date.now() };
   }
-  const book = s.addresses.food!.book;
-  const selected = s.selectedAddress.food;
+  const book = c.addresses.food!.book;
+  const j = journey();
+  const selected = j.selectedAddress.food;
   const selectedId = book.addresses.some((a) => a.id === selected)
     ? selected
     : (book.defaultId ?? book.addresses[0]?.id);
-  s.selectedAddress.food = selectedId;
+  j.selectedAddress.food = selectedId;
   return { book, selectedId };
 }
 
 export async function selectFoodAddress(id: string) {
   const { book } = await foodAddresses();
   if (!book.addresses.some((a) => a.id === id)) throw new PocketError("Unknown address");
-  session().selectedAddress.food = id;
-  session().selectedAddress.instamart = undefined; // re-match on Instamart
+  journey().selectedAddress.food = id;
+  journey().selectedAddress.instamart = undefined; // re-match on Instamart
 }
 
 export async function foodAddressId(): Promise<string> {
@@ -73,17 +75,18 @@ export async function foodAddressId(): Promise<string> {
 
 /** Instamart has its own address IDs: match the Food address by its text, else Instamart's default. */
 export async function instamartAddressId(): Promise<string> {
-  const s = session();
-  if (s.selectedAddress.instamart) return s.selectedAddress.instamart;
-  const cached = s.addresses.instamart;
+  const j = journey();
+  const c = caches();
+  if (j.selectedAddress.instamart) return j.selectedAddress.instamart;
+  const cached = c.addresses.instamart;
   const book =
     cached && Date.now() - cached.fetchedAt < ADDRESS_TTL ? cached.book : await getInstamartAddresses();
-  s.addresses.instamart = { book, fetchedAt: Date.now() };
-  const foodLine = s.addresses.food?.book.addresses.find((a) => a.id === s.selectedAddress.food)?.line;
+  c.addresses.instamart = { book, fetchedAt: Date.now() };
+  const foodLine = c.addresses.food?.book.addresses.find((a) => a.id === j.selectedAddress.food)?.line;
   const match = foodLine ? book.addresses.find((a) => a.line === foodLine) : undefined;
   const id = match?.id ?? book.defaultId ?? book.addresses[0]?.id;
   if (!id) throw new PocketError("No saved Instamart address. Add one in the Swiggy app first.");
-  s.selectedAddress.instamart = id;
+  j.selectedAddress.instamart = id;
   return id;
 }
 
@@ -94,11 +97,11 @@ export async function instamartAddressId(): Promise<string> {
 const MENU_TTL = 10 * 60_000;
 
 export async function menuFor(restaurantId: string, addressId: string): Promise<Menu> {
-  const s = session();
-  const hit = s.menus.get(restaurantId);
+  const menus = caches().menus;
+  const hit = menus.get(restaurantId);
   if (hit && Date.now() - hit.fetchedAt < MENU_TTL) return hit.menu;
   const menu = await getMenuPages(addressId, restaurantId, 2);
-  s.menus.set(restaurantId, { menu, fetchedAt: Date.now() });
+  menus.set(restaurantId, { menu, fetchedAt: Date.now() });
   return menu;
 }
 
@@ -110,19 +113,19 @@ interface CartRestaurant {
   id: string;
   name?: string;
 }
-const g = globalThis as unknown as { __pocketCartRestaurant?: CartRestaurant };
 
 function cartRestaurant(cart: FoodCartView): CartRestaurant | undefined {
   if (cart.restaurantId) return { id: cart.restaurantId, name: cart.restaurantName };
-  return g.__pocketCartRestaurant;
+  return journey().cartRestaurant;
 }
 
 export async function currentCart(): Promise<FoodCartView> {
   const addressId = await foodAddressId();
-  const cart = await getCart(addressId, g.__pocketCartRestaurant?.name);
-  if (!cart.restaurantId && g.__pocketCartRestaurant && !cart.empty) {
-    cart.restaurantId = g.__pocketCartRestaurant.id;
-    cart.restaurantName ??= g.__pocketCartRestaurant.name;
+  const known = journey().cartRestaurant;
+  const cart = await getCart(addressId, known?.name);
+  if (!cart.restaurantId && known && !cart.empty) {
+    cart.restaurantId = known.id;
+    cart.restaurantName ??= known.name;
   }
   return cart;
 }
@@ -135,12 +138,12 @@ export async function setCart(
   const wanted = items.filter((i) => i.quantity > 0);
   if (wanted.length === 0) {
     await flushCart();
-    g.__pocketCartRestaurant = undefined;
+    journey().cartRestaurant = undefined;
     resetJourney();
     return currentCart();
   }
-  if (g.__pocketCartRestaurant?.id !== restaurant.id) resetJourney(); // new restaurant replaces the cart
-  g.__pocketCartRestaurant = restaurant;
+  if (journey().cartRestaurant?.id !== restaurant.id) resetJourney(); // new restaurant replaces the cart
+  journey().cartRestaurant = { id: restaurant.id, name: restaurant.name };
   const cart = await setCartItems(addressId, restaurant, wanted);
   // update_food_cart can answer with a partial payload; read the live cart for totals.
   return cart.empty || cart.bill.toPay === undefined ? currentCart() : withRestaurant(cart, restaurant);
@@ -154,13 +157,13 @@ function withRestaurant(cart: FoodCartView, r: CartRestaurant): FoodCartView {
 // AI cart check: live cart + menu + coupons + Instamart -> deterministic check
 // ---------------------------------------------------------------------------
 
-export interface CartCheckResponse extends Omit<CheckRecord, "createdAt"> {
+export interface CartCheckResponse extends Omit<CheckRecord, "createdAt" | "imRefs"> {
+  brief: CartCheckBrief;
   imAvailable: boolean;
   notes: string[];
 }
 
-const g2 = globalThis as unknown as { __pocketImProducts?: Map<string, InstamartProduct> };
-const imProducts = (g2.__pocketImProducts ??= new Map());
+const MAX_CHECKS = 3;
 
 export async function runCartCheck(potId: PotId): Promise<CartCheckResponse> {
   const addressId = await foodAddressId();
@@ -183,7 +186,6 @@ export async function runCartCheck(potId: PotId): Promise<CartCheckResponse> {
       for (const line of packaged) {
         const products = await searchProducts(imAddress, instamartQueryFor(line.name));
         instamartMatches[line.itemId] = products.slice(0, 8);
-        for (const p of products) imProducts.set(p.id, p);
       }
     } catch (err) {
       imAvailable = false;
@@ -210,18 +212,26 @@ export async function runCartCheck(potId: PotId): Promise<CartCheckResponse> {
     },
   });
   const brief = cartCheckBrief(result, cart);
-  const s = session();
-  const id = `chk_${++s.seq}_${randomUUID().slice(0, 8)}`;
-  const record: CheckRecord = { id, createdAt: Date.now(), pot: potId, cart, result, brief };
-  s.checks.set(id, record);
-  for (const [k, v] of s.checks) if (Date.now() - v.createdAt > 30 * 60_000) s.checks.delete(k);
+  // Keep the Instamart variant ref of each offered product, so taking the move needs no new search.
+  const imRefs: Record<string, InstamartRef> = {};
+  for (const sug of result.suggestions) {
+    if (sug.kind !== "instamart") continue;
+    const p = instamartMatches[sug.forItemId]?.find((x) => x.id === sug.productId);
+    if (p?.addRef) imRefs[p.id] = p.addRef as InstamartRef;
+  }
+  const j = journey();
+  const id = `chk_${++j.seq}_${randomUUID().slice(0, 8)}`;
+  j.checks = [
+    ...j.checks.filter((c) => Date.now() - c.createdAt < 30 * 60_000),
+    { id, createdAt: Date.now(), pot: potId, cart, result, imRefs },
+  ].slice(-MAX_CHECKS);
   return { id, pot: potId, cart, result, brief, imAvailable, notes };
 }
 
-export function getCheck(id: string): CheckRecord {
-  const c = session().checks.get(id);
+export function getCheck(id: string): CheckRecord & { brief: CartCheckBrief } {
+  const c = journey().checks.find((x) => x.id === id);
   if (!c) throw new PocketError("That cart check expired. Run it again.", 404);
-  return c;
+  return { ...c, brief: cartCheckBrief(c.result, c.cart) };
 }
 
 // ---------------------------------------------------------------------------
@@ -273,8 +283,7 @@ export async function applyMove(checkId: string, suggestionId: string): Promise<
   }
 
   // Instamart instead: drop the dish from the food cart, add the product to the Instamart cart.
-  const product = imProducts.get(move.productId);
-  const ref = product?.addRef as InstamartRef | undefined;
+  const ref = check.imRefs?.[move.productId];
   if (!ref) throw new PocketError("That Instamart product is no longer available. Run the check again.");
   const imCart = await addToInstamartCart(await instamartAddressId(), ref, 1);
   const remaining = items.filter((i) => i.itemId !== move.forItemId);
@@ -296,7 +305,8 @@ export async function applyMove(checkId: string, suggestionId: string): Promise<
 // ---------------------------------------------------------------------------
 
 export function orderPlacementEnabled(): boolean {
-  return process.env.SWIGGY_ALLOW_ORDER_PLACEMENT === "true";
+  // Demo mode only reaches the built-in test double, so its orders are not real.
+  return isDemo() || process.env.SWIGGY_ALLOW_ORDER_PLACEMENT === "true";
 }
 
 export function pickPaymentMethod(methods: string[]): string | undefined {
@@ -350,8 +360,8 @@ export async function placeFoodOrder(potId: PotId, confirmedToPay: number): Prom
     };
   }
 
-  const s = session();
-  const savings = s.pendingRestaurantId === cart.restaurantId || !s.pendingRestaurantId ? { ...s.pendingSavings } : {};
+  const j = journey();
+  const savings = j.pendingRestaurantId === cart.restaurantId || !j.pendingRestaurantId ? { ...j.pendingSavings } : {};
   const entry: LedgerEntry = {
     id: `order-${order.orderId ?? randomUUID()}`,
     date: today(),
@@ -366,7 +376,7 @@ export async function placeFoodOrder(potId: PotId, confirmedToPay: number): Prom
     st.ledger.push(entry);
   });
   resetJourney();
-  g.__pocketCartRestaurant = undefined;
+  journey().cartRestaurant = undefined;
   return {
     status: "placed",
     order,

@@ -7,7 +7,7 @@ import type { Address, FoodCartView, Menu, PlacedOrder, ActiveOrder } from "@/li
 import type { HostelGroup, FeeSplit } from "@/lib/pocket/hostel";
 import { api, ApiError, inr, runsOutDay } from "./api";
 import { usePocket } from "./PocketContext";
-import { Bar, Button, ErrorNote, POT_COLOR, PoweredBy, Sheet, Spinner, Tag, VegMark } from "./ui";
+import { Bar, Button, ErrorNote, POT_COLOR, PoweredBy, Sheet, Spinner, Tag, useDemo, VegMark } from "./ui";
 
 type View = "search" | "menu" | "cart" | "check" | "tracking";
 type Err = { message: string; needsAuth?: boolean; swiggy?: { tool: string; reportId?: string } } | null;
@@ -929,6 +929,7 @@ function ConfirmOrder({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<Err>(null);
   const [uncertain, setUncertain] = useState<string | null>(null);
+  const demo = useDemo();
   useEffect(() => {
     if (!open) return;
     api<{ addresses: Address[]; selectedId?: string }>("/api/food/addresses")
@@ -1004,7 +1005,11 @@ function ConfirmOrder({
         >
           Place order for {inr(cart.bill.toPay)}
         </Button>
-        <div className="text-center text-[11px] text-mute">This places a real Swiggy order. It is sent once and never retried.</div>
+        <div className="text-center text-[11px] text-mute">
+          {demo
+            ? "Demo: this goes to the built-in test double. No real order is placed."
+            : "This places a real Swiggy order. It is sent once and never retried."}
+        </div>
       </div>
     </Sheet>
   );
@@ -1016,6 +1021,7 @@ function ConfirmOrder({
 
 function TrackingView({ onDone }: { onDone: () => void }) {
   const { lastOrder, setLastOrder, setRestaurant } = usePocket();
+  const demo = useDemo();
   const [orders, setOrders] = useState<ActiveOrder[] | null>(null);
   const [err, setErr] = useState<Err>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1058,7 +1064,9 @@ function TrackingView({ onDone }: { onDone: () => void }) {
           {lastOrder.totalAmount !== undefined && <> · {inr(lastOrder.totalAmount)}</>}
         </div>
         {lastOrder.estimatedDelivery && <div className="mt-1 text-[13px] font-bold">{lastOrder.estimatedDelivery}</div>}
-        <div className="mt-2 text-[12px] opacity-90">Pay in the Swiggy app any time until delivery, or on delivery.</div>
+        <div className="mt-2 text-[12px] opacity-90">
+          {demo ? "Demo order on the test double: nothing was sent to Swiggy." : "Pay in the Swiggy app any time until delivery, or on delivery."}
+        </div>
       </div>
       <div className="rounded-2xl bg-white p-4 ring-1 ring-line">
         <div className="mb-2 flex items-center justify-between">
@@ -1085,7 +1093,7 @@ function TrackingView({ onDone }: { onDone: () => void }) {
         <ErrorNote error={err} />
         <div className="mt-2 flex items-center justify-between">
           <PoweredBy brand="swiggy" compact />
-          {lastOrder.orderId && (
+          {lastOrder.orderId && !demo && (
             <a className="text-[12.5px] font-bold text-swiggy" href={`https://www.swiggy.com/track-order/${encodeURIComponent(lastOrder.orderId)}`} target="_blank" rel="noreferrer">
               Open in Swiggy ↗
             </a>

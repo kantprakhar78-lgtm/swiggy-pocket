@@ -2,15 +2,33 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { CallLogEntry } from "@/lib/swiggy/mcp";
-import { api } from "./api";
+import { api, CALLS_EVENT } from "./api";
 
-/** Right-hand panel: every real MCP call the server makes, as it happens. */
-export function CallLog() {
+/**
+ * Right-hand panel: every MCP call the server makes, as it happens.
+ * Live: polls the server's log. Hosted demo: each visitor's calls come back
+ * with their own responses (see api.ts), so it listens for those instead.
+ */
+export function CallLog({ demo }: { demo: boolean }) {
   const [entries, setEntries] = useState<CallLogEntry[]>([]);
   const since = useRef(0);
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (!demo) return;
+    const onCalls = (e: Event) => {
+      const calls = (e as CustomEvent<CallLogEntry[]>).detail;
+      setEntries((prev) => {
+        const seen = new Set(prev.map((x) => x.id));
+        return [...prev, ...calls.filter((x) => !seen.has(x.id))].slice(-60);
+      });
+    };
+    window.addEventListener(CALLS_EVENT, onCalls);
+    return () => window.removeEventListener(CALLS_EVENT, onCalls);
+  }, [demo]);
+
+  useEffect(() => {
+    if (demo) return;
     let stop = false;
     const tick = async () => {
       try {
@@ -36,7 +54,7 @@ export function CallLog() {
     return () => {
       stop = true;
     };
-  }, []);
+  }, [demo]);
 
   useEffect(() => {
     box.current?.scrollTo({ top: box.current.scrollHeight, behavior: "smooth" });
@@ -46,17 +64,19 @@ export function CallLog() {
     <div className="flex h-full flex-col rounded-2xl bg-[#14161f] text-zinc-200 shadow-xl ring-1 ring-black/40">
       <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
         <div>
-          <div className="text-[13px] font-bold text-white">Live Swiggy MCP calls</div>
-          <div className="text-[11px] text-zinc-400">Server-side · mcp.swiggy.com/food and /im</div>
+          <div className="text-[13px] font-bold text-white">{demo ? "Swiggy MCP calls · demo" : "Live Swiggy MCP calls"}</div>
+          <div className="text-[11px] text-zinc-400">
+            {demo ? "Server-side · Swiggy's tool names, answered by a test double" : "Server-side · mcp.swiggy.com/food and /im"}
+          </div>
         </div>
-        <span className="flex items-center gap-1.5 text-[11px] text-emerald-400">
-          <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" /> listening
+        <span className={`flex items-center gap-1.5 text-[11px] ${demo ? "text-zinc-400" : "text-emerald-400"}`}>
+          <span className={`h-2 w-2 animate-pulse rounded-full ${demo ? "bg-zinc-400" : "bg-emerald-400"}`} /> listening
         </span>
       </div>
       <div ref={box} className="flex-1 space-y-2 overflow-y-auto px-3 py-3 font-mono text-[11.5px] leading-snug">
         {entries.length === 0 && (
           <div className="px-1 py-6 text-center text-zinc-500">
-            No calls yet. Connect Swiggy and search for food: each tool call shows up here.
+            {demo ? "No calls yet. Open Food and search: each tool call shows up here." : "No calls yet. Connect Swiggy and search for food: each tool call shows up here."}
           </div>
         )}
         {entries.map((e) => (
@@ -79,7 +99,9 @@ export function CallLog() {
         ))}
       </div>
       <div className="border-t border-white/10 px-4 py-2 text-[10.5px] text-zinc-500">
-        Addresses, phone numbers and coordinates are masked. Responses are not logged.
+        {demo
+          ? "Invented restaurants, prices and coupons. Nothing here reaches Swiggy."
+          : "Addresses, phone numbers and coordinates are masked. Responses are not logged."}
       </div>
     </div>
   );

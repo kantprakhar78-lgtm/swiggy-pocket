@@ -1,5 +1,6 @@
 import { connection } from "next/server";
 import { ImageResponse } from "next/og";
+import { withVisitor } from "@/lib/demo/visitor";
 import { wrappedStats } from "@/lib/money/wrapped";
 import { loadState, today } from "@/lib/pocket/state";
 
@@ -11,6 +12,10 @@ function rs(x: number): string {
 // GET /api/wrapped/image -> 1080x1350 PNG of this month's Pocket Wrapped (for stories).
 export async function GET() {
   await connection(); // per-request, never prerendered
+  return withVisitor(render);
+}
+
+async function render(): Promise<Response> {
   const st = await loadState();
   const w = wrappedStats(st.pots, st.ledger, today());
   const stat = (big: string, label: string) => (

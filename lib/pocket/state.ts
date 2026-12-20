@@ -1,6 +1,7 @@
 import "server-only";
 import { todayIST, monthKey } from "@/lib/money/dates";
 import type { LedgerEntry, Pot, PotId } from "@/lib/money/types";
+import { isDemo, visitor } from "@/lib/demo/visitor";
 import { readJson, writeJson } from "@/lib/swiggy/store";
 import { DEFAULT_POTS, sampleLedger } from "./seed";
 
@@ -38,8 +39,13 @@ export function freshState(day = today()): PocketState {
   };
 }
 
+async function readState(): Promise<PocketState | undefined> {
+  if (isDemo()) return visitor().pocket;
+  return readJson<PocketState>(FILE);
+}
+
 export async function loadState(): Promise<PocketState> {
-  const s = await readJson<PocketState>(FILE);
+  const s = await readState();
   // New month: start over with fresh sample history but keep the user's limits.
   if (!s || s.version !== 1) return saveState(freshState());
   if (s.month !== monthKey(today())) return saveState({ ...freshState(), pots: s.pots });
@@ -47,7 +53,9 @@ export async function loadState(): Promise<PocketState> {
 }
 
 export async function saveState(s: PocketState): Promise<PocketState> {
-  await writeJson(FILE, s);
+  // Demo mode: the visitor's cookie. Locally: .swiggy/pocket.json (gitignored).
+  if (isDemo()) visitor().pocket = s;
+  else await writeJson(FILE, s);
   return s;
 }
 
