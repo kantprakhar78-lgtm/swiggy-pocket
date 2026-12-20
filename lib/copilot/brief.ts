@@ -8,7 +8,7 @@ import type { PotForecast } from "@/lib/money/forecast";
 import { formatINR, rupees } from "@/lib/money/format";
 import type { FoodCart } from "@/lib/money/types";
 
-export type CopilotBrief = CartCheckBrief | HomeBrief;
+export type CopilotBrief = CartCheckBrief;
 
 export interface CartCheckBrief {
   task: "cart_check";
@@ -16,7 +16,8 @@ export interface CartCheckBrief {
   pot: PotBrief;
   cart: {
     restaurant: string | null;
-    to_pay: string;
+    /** The all-in price: items + delivery + platform + packaging + taxes - coupon. */
+    all_in: string;
     items: { name: string; qty: number; price: string }[];
     coupon_already_applied: string | null;
   };
@@ -26,18 +27,12 @@ export interface CartCheckBrief {
     pot_left_after: string;
     over_pot_by: string | null;
     runs_out_on: string | null;
-    /** Would today still count as an on-track day (keeps the streak)? */
+    /** Would this week still count as a week on budget (keeps the budget streak)? */
     keeps_on_track: boolean | null;
   };
   best_move: MoveBrief | null;
   other_moves: MoveBrief[];
-  if_best_move_taken: { to_pay: string; pot_left_after: string; runs_out_on: string | null; keeps_on_track: boolean | null } | null;
-}
-
-export interface HomeBrief {
-  task: "home_nudge";
-  pots: PotBrief[];
-  on_track_streak_days: number;
+  if_best_move_taken: { all_in: string; pot_left_after: string; runs_out_on: string | null; keeps_on_track: boolean | null } | null;
 }
 
 interface PotBrief {
@@ -55,7 +50,9 @@ type MoveBrief =
   | { type: "coupon"; code: string; title: string | null; saves: string | null }
   | { type: "instamart_instead"; instead_of: string; product: string; product_price: string; saves: string }
   | { type: "instamart_instead_of_whole_cart"; product: string; product_price: string; delivery_cart_to_pay: string; saves: string }
-  | { type: "swap_dish_and_coupon"; from: string; to: string; to_short: string; code: string; saves: string };
+  | { type: "swap_dish_and_coupon"; from: string; to: string; to_short: string; code: string; saves: string }
+  | { type: "healthier_swap"; from: string; to: string; tag: string; price_change: string; cheaper: boolean }
+  | { type: "join_hostel_drop"; drop_time: string; closes: string; orders_joined: number; fee_each: string; delivery_fee: string; saves: string };
 
 /** "Pizza + Garlic Bread Combo" -> "combo"; other names stay as they are. */
 export function shortDishName(name: string): string {
@@ -81,6 +78,16 @@ function potBrief(f: PotForecast): PotBrief {
 function moveBrief(s: Suggestion): MoveBrief {
   switch (s.kind) {
     case "swap":
+      if (s.healthier && (s.savings ?? 0) < 20) {
+        return {
+          type: "healthier_swap",
+          from: s.fromName,
+          to: s.toName,
+          tag: s.healthier,
+          price_change: formatINR(Math.abs(s.savings ?? 0)),
+          cheaper: (s.savings ?? 0) >= 0,
+        };
+      }
       return { type: "swap_dish", from: s.fromName, to: s.toName, saves: formatINR(s.savings ?? 0) };
     case "coupon":
       return {
@@ -115,6 +122,16 @@ function moveBrief(s: Suggestion): MoveBrief {
         code: s.coupon.code,
         saves: formatINR(s.savings ?? 0),
       };
+    case "drop":
+      return {
+        type: "join_hostel_drop",
+        drop_time: s.dropTime,
+        closes: s.closes,
+        orders_joined: s.joined,
+        fee_each: formatINR(s.feeEach),
+        delivery_fee: formatINR(s.deliveryFee),
+        saves: formatINR(s.savings ?? 0),
+      };
   }
 }
 
@@ -127,7 +144,7 @@ export function cartCheckBrief(result: CartCheckResult, cart: FoodCart): CartChe
     pot: potBrief(result.potBefore),
     cart: {
       restaurant: cart.restaurantName ?? null,
-      to_pay: formatINR(result.cartTotal),
+      all_in: formatINR(result.cartTotal),
       items: cart.lines.map((l) => ({ name: l.name, qty: l.quantity, price: formatINR(l.lineTotal) })),
       coupon_already_applied: cart.appliedCoupon ?? null,
     },
@@ -143,15 +160,11 @@ export function cartCheckBrief(result: CartCheckResult, cart: FoodCart): CartChe
     if_best_move_taken:
       best && best.savings !== null && result.potAfterBest
         ? {
-            to_pay: formatINR(rupees(result.cartTotal - best.savings)),
+            all_in: formatINR(rupees(result.cartTotal - best.savings)),
             pot_left_after: formatINR(result.potAfterBest.remaining),
             runs_out_on: runsOut(result.potAfterBest),
             keeps_on_track: result.onTrackAfterBest,
           }
         : null,
   };
-}
-
-export function homeBrief(pots: PotForecast[], streakDays: number): HomeBrief {
-  return { task: "home_nudge", pots: pots.map(potBrief), on_track_streak_days: streakDays };
 }

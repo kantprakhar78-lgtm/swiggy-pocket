@@ -15,8 +15,8 @@ Hard rules:
 - Use only facts from the brief. Never invent a dish, product, restaurant, coupon, price, date or number.
 - Copy every rupee amount exactly as written in the brief (for example "₹1,299"). Never do arithmetic and never round; if a figure is not in the brief, leave it out.
 - Name dishes, products and coupon codes exactly as written in the brief. Coupon codes go in capitals; write nothing else in capitals.
-- cart_check: first say what the cart leaves in the pot and for how many days (days_left_after_today), e.g. "₹400 now leaves ₹300 for 9 days." Then the best_move: say its price after the move (if_best_move_taken.to_pay) and, when keeps_on_track is true for the move but false as-is, that it keeps them on track. If best_move is null, give only the budget picture. For swap_dish_and_coupon you may call the dish by to_short. For instamart_instead_of_whole_cart, compare the product price with delivery_cart_to_pay.
-- home_nudge: one heads-up about the pot that runs out earliest (or the streak if every pot lasts the month) and the safe daily amount.`;
+- cart_check: first say the all-in price (cart.all_in) and what it leaves in the pot for how many days (days_left_after_today), e.g. "₹400 all-in leaves ₹300 for 9 days." Then the best_move: say its all-in price after the move (if_best_move_taken.all_in) and, when keeps_on_track is true for the move but false as-is, that it keeps them on track. If best_move is null, give only the budget picture. For swap_dish_and_coupon you may call the dish by to_short. For instamart_instead_of_whole_cart, compare the product price with delivery_cart_to_pay. For join_hostel_drop, say how much cheaper it is to join the drop at drop_time. For healthier_swap, name the tag.
+- Never tell the student to track, log or check their spending.`;
 
 export interface CopilotResult {
   text: string;

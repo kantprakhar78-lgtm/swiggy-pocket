@@ -30,12 +30,16 @@ export interface Journey {
   pendingRestaurantId?: string;
   /** Restaurant of the current food cart, in case Swiggy's cart payload omits it. */
   cartRestaurant?: { id: string; name?: string };
+  /** SIMULATED: the Hostel Drop this cart joined (Swiggy MCP has no shared-delivery tool). */
+  joinedDrop?: { id: string; time: string };
   seq: number;
 }
 
 export interface Caches {
   addresses: Partial<Record<SwiggyServer, { book: AddressBook; fetchedAt: number }>>;
   menus: Map<string, { menu: Menu; fetchedAt: number }>;
+  /** Fees on the last real cart Swiggy priced: the One-Stop and group estimate. */
+  lastCartFees?: { amount: number; deliveryFee?: number; at: number };
 }
 
 const g = globalThis as unknown as { __pocketJourney?: Journey; __pocketCaches?: Caches };
@@ -54,6 +58,7 @@ export function resetJourney() {
   j.checks = [];
   j.pendingSavings = {};
   j.pendingRestaurantId = undefined;
+  j.joinedDrop = undefined;
 }
 
 export function addPendingSaving(restaurantId: string | undefined, kind: SavingKind, amount: number) {

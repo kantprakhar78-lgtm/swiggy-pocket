@@ -1,9 +1,10 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { checkCart, type Suggestion } from "@/lib/money/cartCheck";
+import { checkCart, type DropOffer, type Suggestion } from "@/lib/money/cartCheck";
+import { optimiseGroup, oneStop, parseCravings, type FriendOrder, type GroupPlan, type OneStopResult } from "@/lib/money/onestop";
 import { rupees } from "@/lib/money/format";
 import { instamartQueryFor, isLateNight, isSnackOrDrink, looksPackaged } from "@/lib/money/text";
-import type { InstamartProduct, LedgerEntry, PotId } from "@/lib/money/types";
+import type { Coupon, InstamartProduct, LedgerEntry, MenuItem, PotId, Restaurant } from "@/lib/money/types";
 import { cartCheckBrief, type CartCheckBrief } from "@/lib/copilot/brief";
 import { isDemo } from "@/lib/demo/visitor";
 import {
@@ -16,6 +17,7 @@ import {
   getMenuPages,
   listCoupons,
   placeOrder,
+  searchRestaurants,
   setCartItems,
   trackOrder,
   type ActiveOrder,
@@ -27,7 +29,8 @@ import {
 import { addToInstamartCart, getInstamartAddresses, searchProducts, type InstamartRef } from "@/lib/swiggy/instamart";
 import { SwiggyAuthRequired, SwiggyToolError } from "@/lib/swiggy/mcp";
 import { addPendingSaving, caches, journey, resetJourney, type CheckRecord } from "./session";
-import { hourIST, loadState, potById, today, updateState } from "./state";
+import { hourIST, loadState, nowMs, potById, today, updateState } from "./state";
+import { CAMPUS, dropFeePerPerson, dropsAt, nextOpenDrop, TYPICAL_DELIVERY_FEE } from "./hostel";
 
 export class PocketError extends Error {
   constructor(
@@ -127,7 +130,24 @@ export async function currentCart(): Promise<FoodCartView> {
     cart.restaurantId = known.id;
     cart.restaurantName ??= known.name;
   }
+  rememberFees(cart);
   return cart;
+}
+
+/** Fees on one order (delivery + platform + packaging + taxes), from the last real cart Swiggy priced. */
+function rememberFees(cart: FoodCartView) {
+  if (cart.empty) return;
+  const b = cart.bill;
+  const fees = (b.deliveryFee ?? 0) + (b.platformFee ?? 0) + (b.packagingFee ?? 0) + (b.taxesAndCharges ?? 0);
+  if (fees > 0) caches().lastCartFees = { amount: rupees(fees), deliveryFee: b.deliveryFee, at: Date.now() };
+}
+
+/** Typical fees on one student order when no cart has been priced yet: ₹39 delivery + ₹20 platform, packaging and GST. */
+export const TYPICAL_ORDER_FEES = 59;
+
+export function feesEstimate(): { amount: number; source: "last-cart" | "typical" } {
+  const last = caches().lastCartFees;
+  return last ? { amount: last.amount, source: "last-cart" } : { amount: TYPICAL_ORDER_FEES, source: "typical" };
 }
 
 export async function setCart(
@@ -165,7 +185,16 @@ export interface CartCheckResponse extends Omit<CheckRecord, "createdAt" | "imRe
 
 const MAX_CHECKS = 3;
 
-export async function runCartCheck(potId: PotId): Promise<CartCheckResponse> {
+/** The open drop you could still join, with the fee per person once you're in (your order counts too). */
+export function dropOfferFor(cart: FoodCartView): DropOffer | null {
+  const fee = cart.bill.deliveryFee;
+  if (fee === undefined || !(fee > 0)) return null;
+  const open = nextOpenDrop(dropsAt(today(), nowMs(), { amount: fee, source: "cart" }));
+  if (!open) return null;
+  return { id: open.id, timeLabel: open.timeLabel, closesLabel: open.closesLabel, joined: open.joined, feeEach: dropFeePerPerson(fee, open.joined + 1) };
+}
+
+export async function runCartCheck(potId: PotId, opts: { drops?: boolean } = {}): Promise<CartCheckResponse> {
   const addressId = await foodAddressId();
   const cart = await currentCart();
   if (cart.empty) throw new PocketError("Your Swiggy cart is empty. Add a dish first.");
@@ -217,6 +246,7 @@ export async function runCartCheck(potId: PotId): Promise<CartCheckResponse> {
     coupons,
     instamartMatches,
     instamartCartMatches,
+    drop: opts.drops === false ? null : dropOfferFor(cart),
     sources: {
       menu: { server: "food", tool: "get_restaurant_menu" },
       coupons: { server: "food", tool: "fetch_food_coupons" },
@@ -314,6 +344,19 @@ export async function applyMove(checkId: string, suggestionId: string): Promise<
     };
   }
 
+  if (move.kind === "drop") {
+    // SIMULATED: Swiggy MCP has no shared-delivery tool, so joining is Pocket's own state; the cart stays as it is.
+    journey().joinedDrop = { id: move.dropId, time: move.dropTime };
+    addPendingSaving(restaurant.id, "drop", move.savings ?? 0);
+    return {
+      kind: "drop",
+      ok: true,
+      saved: move.savings ?? undefined,
+      cart: before,
+      message: `You're in the ${move.dropTime} drop at ${CAMPUS.gate} (simulated). Delivery fee ₹${move.feeEach} instead of ₹${move.deliveryFee}.`,
+    };
+  }
+
   if (move.kind === "coupon") {
     const r = await applyCoupon(addressId, move.code, before.cartId);
     const after = await currentCart();
@@ -350,9 +393,10 @@ export async function applyMove(checkId: string, suggestionId: string): Promise<
 // Placing the order (real; gated; never retried)
 // ---------------------------------------------------------------------------
 
+/** ALLOW_REAL_ORDER=true (or the older SWIGGY_ALLOW_ORDER_PLACEMENT=true) lets Pocket place real orders. Off by default. */
 export function orderPlacementEnabled(): boolean {
-  // Demo mode only reaches the built-in test double, so its orders are not real.
-  return isDemo() || process.env.SWIGGY_ALLOW_ORDER_PLACEMENT === "true";
+  if (isDemo()) return false;
+  return process.env.ALLOW_REAL_ORDER === "true" || process.env.SWIGGY_ALLOW_ORDER_PLACEMENT === "true";
 }
 
 export function pickPaymentMethod(methods: string[]): string | undefined {
@@ -361,7 +405,7 @@ export function pickPaymentMethod(methods: string[]): string | undefined {
 }
 
 export interface OrderOutcome {
-  status: "placed" | "uncertain";
+  status: "placed" | "uncertain" | "ready";
   order?: PlacedOrder;
   activeOrders?: ActiveOrder[];
   ledgerEntry?: LedgerEntry;
@@ -369,13 +413,14 @@ export interface OrderOutcome {
 }
 
 export async function placeFoodOrder(potId: PotId, confirmedToPay: number): Promise<OrderOutcome> {
-  if (!orderPlacementEnabled()) {
-    throw new PocketError("Order placement is switched off. Set SWIGGY_ALLOW_ORDER_PLACEMENT=true to place real orders.", 403);
-  }
   const addressId = await foodAddressId();
   // Refresh the cart right before placing (Swiggy: totals can change).
   const cart = await currentCart();
   if (cart.empty) throw new PocketError("Your cart is empty.");
+  if (!orderPlacementEnabled()) {
+    // ALLOW_REAL_ORDER is off: stop here. The cart is real and priced; nothing is ordered.
+    return { status: "ready", message: "Order ready to place (demo mode). Nothing was ordered or charged." };
+  }
   if (cart.bill.toPay > FOOD_ORDER_CAP) {
     throw new PocketError(`Swiggy MCP orders are capped at ₹${FOOD_ORDER_CAP}. Remove something first.`);
   }
@@ -445,3 +490,77 @@ export async function track(orderId: string): Promise<{ orders: ActiveOrder[]; c
   trackCache.set(orderId, { at: Date.now(), orders });
   return { orders, cached: false, nextPollMs: 15_000 };
 }
+
+// ---------------------------------------------------------------------------
+// One-Stop Cart and the group optimiser (real search + menus + coupons)
+// ---------------------------------------------------------------------------
+
+const PER_CRAVING = 3;
+const MAX_MENUS = 6;
+
+async function searchAndMenus(cravings: string[]) {
+  const addressId = await foodAddressId();
+  const searches: Record<string, Restaurant[]> = {};
+  for (const c of cravings) searches[c] = (await searchRestaurants(addressId, c)).slice(0, PER_CRAVING);
+  const ids: string[] = [];
+  for (const c of cravings) for (const r of searches[c]) if (!ids.includes(r.id)) ids.push(r.id);
+  const menus: Record<string, MenuItem[]> = {};
+  for (const id of ids.slice(0, MAX_MENUS)) menus[id] = (await menuFor(id, addressId)).items;
+  return { addressId, searches, menus };
+}
+
+export interface OneStopResponse extends OneStopResult {
+  feesSource: "last-cart" | "typical";
+}
+
+export async function oneStopSearch(text: string, budget?: number | null): Promise<OneStopResponse> {
+  const parsed = parseCravings(text);
+  if (!parsed.cravings.length) throw new PocketError("Tell Pocket what you're craving, e.g. pizza + butter paneer.");
+  const { searches, menus } = await searchAndMenus(parsed.cravings);
+  const fees = feesEstimate();
+  const result = oneStop({ cravings: parsed.cravings, budget: budget ?? parsed.budget, searches, menus, feesEach: fees.amount });
+  return { ...result, feesSource: fees.source };
+}
+
+export interface GroupResponse {
+  plan: GroupPlan | null;
+  feesSource: "last-cart" | "typical";
+}
+
+export async function groupOptimise(orders: FriendOrder[]): Promise<GroupResponse> {
+  const clean = orders
+    .map((o) => ({ person: o.person.slice(0, 20), craving: o.craving.trim().toLowerCase() }))
+    .filter((o) => o.craving)
+    .slice(0, 8);
+  if (clean.length < 2) throw new PocketError("Add at least two friends' dishes.");
+  const cravings = Array.from(new Set(clean.map((o) => o.craving)));
+  const { addressId, searches, menus } = await searchAndMenus(cravings);
+  const fees = feesEstimate();
+  // Coupons only for restaurants that can cover everyone.
+  const covering = oneStop({ cravings, searches, menus, feesEach: fees.amount }).options;
+  const coupons: Record<string, Coupon[]> = {};
+  for (const o of covering) coupons[o.restaurant.id] = await listCoupons(addressId, o.restaurant.id);
+  return { plan: optimiseGroup({ orders: clean, searches, menus, coupons, feesEach: fees.amount }), feesSource: fees.source };
+}
+
+/** "Add all to cart": one real update_food_cart call (it replaces the cart), then the coupon if there is one. */
+export async function addAllToCart(
+  restaurant: { id: string; name?: string },
+  items: Array<{ itemId: string; quantity: number }>,
+  coupon?: string,
+): Promise<{ cart: FoodCartView; couponApplied: boolean | null; message?: string }> {
+  if (!items.length) throw new PocketError("Nothing to add.");
+  let cart = await setCart(restaurant, items);
+  let couponApplied: boolean | null = null;
+  let message: string | undefined;
+  if (coupon) {
+    const r = await applyCoupon(await foodAddressId(), coupon, cart.cartId);
+    couponApplied = r.applied;
+    if (r.applied) addPendingSaving(restaurant.id, "coupon", rupees(r.discount ?? 0));
+    else message = r.message ?? `Swiggy didn't apply ${coupon}.`;
+    cart = await currentCart();
+  }
+  return { cart, couponApplied, message };
+}
+
+export { TYPICAL_DELIVERY_FEE };

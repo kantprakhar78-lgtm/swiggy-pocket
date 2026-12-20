@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkCart } from "@/lib/money/cartCheck";
-import { forecastAmounts } from "@/lib/money/forecast";
 import type { FoodCart, LedgerEntry, Pot } from "@/lib/money/types";
-import { cartCheckBrief, homeBrief } from "./brief";
+import { cartCheckBrief } from "./brief";
 import { templateMessage } from "./templates";
 import { parseRupeeAmounts, validateCopilotText } from "./validate";
 
@@ -44,7 +43,7 @@ describe("validateCopilotText", () => {
   it("accepts a message that only uses figures from the brief", () => {
     expect(brief.best_move).toMatchObject({ type: "swap_dish_and_coupon", saves: "₹160" });
     expect(brief.other_moves[0]).toMatchObject({ type: "swap_dish", saves: "₹100" });
-    const msg = `This ${brief.cart.to_pay} order blows past your Treat pot. Swap to Egg Biryani and save ₹100 🙌`;
+    const msg = `This ${brief.cart.all_in} order blows past your Treat pot. Swap to Egg Biryani and save ₹100 🙌`;
     expect(validateCopilotText(msg, brief)).toEqual({ ok: true });
   });
 
@@ -97,30 +96,5 @@ describe("templates", () => {
     const brief = cartCheckBrief(result, cart);
     expect(brief.best_move).toBeNull();
     expect(validateCopilotText(templateMessage(brief), brief)).toEqual({ ok: true });
-  });
-
-  it("home template validates", () => {
-    const pots = [
-      forecastAmounts("meals", "Meals", 4000, 1900, "2026-12-19"),
-      forecastAmounts("treat", "Treat", 1500, 1140, "2026-12-19"),
-    ];
-    const brief = homeBrief(pots, 4);
-    const text = templateMessage(brief);
-    expect(text).toContain("Treat pot runs out on 25 Dec");
-    expect(validateCopilotText(text, brief)).toEqual({ ok: true });
-  });
-
-  it("home template says 'today' when a pot is nearly empty", () => {
-    const pots = [
-      forecastAmounts("meals", "Meals", 4000, 1830, "2026-12-19"),
-      forecastAmounts("treat", "Treat", 1500, 1498.45, "2026-12-19"),
-    ];
-    expect(pots[1].runsOutToday).toBe(true);
-    const brief = homeBrief(pots, 9);
-    expect(brief.pots[1].runs_out_on).toBe("today");
-    const text = templateMessage(brief);
-    expect(text).toContain("Your Treat pot is down to ₹1.55 with 12 days left");
-    expect(text).toContain("your other pots last the month");
-    expect(validateCopilotText(text, brief)).toEqual({ ok: true });
   });
 });

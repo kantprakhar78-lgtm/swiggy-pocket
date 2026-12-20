@@ -4,8 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { CartCheckResult, Suggestion } from "@/lib/money/cartCheck";
 import type { MenuItem, PotId, Restaurant } from "@/lib/money/types";
 import type { Address, FoodCartView, Menu, PlacedOrder, ActiveOrder } from "@/lib/swiggy/food";
-import type { HostelGroup, FeeSplit } from "@/lib/pocket/hostel";
-import { api, ApiError, inr, runsOutDay } from "./api";
+import type { DropStatus } from "@/lib/pocket/hostel";
+import type { OneStopResult } from "@/lib/money/onestop";
+import { api, ApiError, inr, plural, runsOutDay } from "./api";
 import { usePocket } from "./PocketContext";
 import { useHostelOptIn } from "./useHostelOptIn";
 import { Bar, Button, ErrorNote, POT_COLOR, PoweredBy, Sheet, Spinner, Tag, useDemo, VegMark } from "./ui";
@@ -80,6 +81,11 @@ function FoodFlow() {
             setRestaurant(r);
             go("menu");
           }}
+          onAdded={(r, c) => {
+            setRestaurant(r);
+            setCart(c);
+            go("cart");
+          }}
         />
       )}
       {view === "menu" && restaurant && <MenuView restaurant={restaurant} onBack={() => go("search")} onCart={() => go("cart")} />}
@@ -149,7 +155,7 @@ function AddressChip() {
 
 const QUICK = ["biryani", "pizza", "rolls", "thali", "momos", "cold coffee"];
 
-function SearchView({ onPick }: { onPick: (r: Restaurant) => void }) {
+function SearchView({ onPick, onAdded }: { onPick: (r: Restaurant) => void; onAdded: (r: Restaurant, c: FoodCartView) => void }) {
   const [q, setQ] = useState("");
   const [results, setResults] = useState<Restaurant[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -207,6 +213,7 @@ function SearchView({ onPick }: { onPick: (r: Restaurant) => void }) {
           </button>
         ))}
       </div>
+      <OneStopBox onAdded={onAdded} />
       <ErrorNote error={err} onRetry={() => search(lastQuery)} />
       {results && (
         <section className="space-y-3">
@@ -222,7 +229,7 @@ function SearchView({ onPick }: { onPick: (r: Restaurant) => void }) {
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[15px] font-extrabold">{r.name}</div>
                 <div className="mt-0.5 flex items-center gap-1.5 text-[12.5px] font-semibold">
-                  {r.rating !== undefined && <span className="rounded bg-emerald-600 px-1 text-[11px] text-white">★ {r.rating}</span>}
+                  {r.rating !== undefined && <span className="rounded bg-[#60B246] px-1 text-[11px] text-white">★ {r.rating}</span>}
                   {r.etaMinutes !== undefined && <span>{r.etaMinutes} mins</span>}
                   {r.distanceKm !== undefined && <span className="text-mute">· {r.distanceKm} km</span>}
                 </div>
@@ -246,6 +253,155 @@ function SearchView({ onPick }: { onPick: (r: Restaurant) => void }) {
         </div>
       )}
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// One-Stop Cart: several cravings, one restaurant, one delivery fee
+// ---------------------------------------------------------------------------
+
+const WORDS: Record<number, string> = { 2: "two", 3: "three", 4: "four", 5: "five", 6: "six" };
+
+type OneStopData = OneStopResult & { feesSource: "last-cart" | "typical" };
+
+function OneStopBox({ onAdded }: { onAdded: (r: Restaurant, c: FoodCartView) => void }) {
+  const [text, setText] = useState("");
+  const [budget, setBudget] = useState("");
+  const [data, setData] = useState<OneStopData | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<Err>(null);
+
+  const find = async () => {
+    if (!text.trim()) return;
+    setBusy("find");
+    setErr(null);
+    try {
+      setData(await api<OneStopData>("/api/food/onestop", { body: { text, budget: Number(budget) || undefined } }));
+    } catch (e) {
+      setErr(toErr(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const best = data?.best ?? null;
+  const asked = data ? data.cravings.map((c, i) => (i === 0 ? c[0].toUpperCase() + c.slice(1) : c)).join(" + ") : "";
+
+  return (
+    <section className="rounded-2xl bg-[#FFE7D6] p-3.5 ring-1 ring-[#FC8019]/30">
+      <div className="text-[14.5px] font-extrabold text-[#282C3F]">What are you craving?</div>
+      <div className="text-[11.5px] text-[#282C3F]/70">Several things? Pocket finds one restaurant that has them all: one delivery fee.</div>
+      <form
+        className="mt-2 space-y-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void find();
+        }}
+      >
+        <input
+          value={text}
+          onChange={(e) => setText(e.target.value.slice(0, 120))}
+          placeholder="pizza + butter paneer + cold coffee"
+          className="w-full rounded-xl bg-white px-3 py-2.5 text-[14px] ring-1 ring-line outline-none placeholder:text-mute focus:ring-swiggy"
+          aria-label="What are you craving?"
+        />
+        <div className="flex gap-2">
+          <label className="flex flex-1 items-center gap-1 rounded-xl bg-white px-3 py-2 text-[13px] ring-1 ring-line">
+            <span className="text-mute">under ₹</span>
+            <input
+              inputMode="numeric"
+              value={budget}
+              onChange={(e) => setBudget(e.target.value.replace(/[^\d]/g, "").slice(0, 5))}
+              placeholder="optional"
+              className="w-full bg-transparent outline-none placeholder:text-mute"
+              aria-label="Budget (optional)"
+            />
+          </label>
+          <Button className="!py-2" busy={busy === "find"} disabled={!!busy || !text.trim()} type="submit">
+            Find one place
+          </Button>
+        </div>
+      </form>
+      <ErrorNote error={err} />
+      {data && (
+        <div className="pop mt-3 space-y-2">
+          {best ? (
+            <div className="rounded-xl bg-white p-3 ring-1 ring-line">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10.5px] font-extrabold uppercase tracking-wide text-swiggy">One-Stop Cart</span>
+                <Tag kind="engine" />
+              </div>
+              <div className="mt-1 text-[15px] font-extrabold leading-snug">
+                {asked}? {best.restaurant.name} has {data.cravings.length === 2 ? "both" : "them all"}: {inr(best.allIn)} all-in, one delivery fee instead of{" "}
+                {WORDS[data.separate?.deliveries ?? data.cravings.length] ?? data.separate?.deliveries ?? data.cravings.length}.
+              </div>
+              <ul className="mt-1.5 space-y-0.5 text-[12.5px]">
+                {best.dishes.map((d) => (
+                  <li key={d.itemId} className="flex justify-between">
+                    <span>{d.name}</span>
+                    <span className="font-semibold">{inr(d.price)}</span>
+                  </li>
+                ))}
+                <li className="flex justify-between text-ink-soft">
+                  <span>Fees, one order ({data.feesSource === "last-cart" ? "as on your last Swiggy cart" : "estimate"})</span>
+                  <span>{inr(best.fees)}</span>
+                </li>
+              </ul>
+              {data.separate && (
+                <div className="mt-1.5 text-[12.5px] text-mute">
+                  From separate places: <b className="text-ink">{inr(data.separate.allIn)}</b> with {data.separate.deliveries} delivery fees
+                  {data.saves && data.saves > 0 ? (
+                    <>
+                      {" "}
+                      · <b className="text-[#60B246]">save {inr(data.saves)}</b>
+                    </>
+                  ) : null}
+                </div>
+              )}
+              {data.overBudget && data.budget && <div className="mt-1 text-[12px] font-semibold text-swiggy-dark">That&apos;s over your {inr(data.budget)}. Drop one craving?</div>}
+              <div className="mt-1 flex flex-wrap items-center gap-1">
+                <Tag kind="live" tool="search_restaurants" />
+                <Tag kind="live" tool="get_restaurant_menu" />
+              </div>
+              <Button
+                className="mt-2 w-full"
+                busy={busy === "add"}
+                disabled={!!busy}
+                onClick={async () => {
+                  setBusy("add");
+                  setErr(null);
+                  try {
+                    const r = await api<{ cart: FoodCartView }>("/api/food/onestop/add", {
+                      body: { restaurant: { id: best.restaurant.id, name: best.restaurant.name }, items: best.dishes.map((d) => ({ itemId: d.itemId, quantity: 1 })) },
+                    });
+                    onAdded(best.restaurant, r.cart);
+                  } catch (e) {
+                    setErr(toErr(e));
+                  } finally {
+                    setBusy(null);
+                  }
+                }}
+              >
+                Add all to cart
+              </Button>
+              <div className="mt-1 text-center text-[11px] text-mute">The real all-in comes from Swiggy once it&apos;s in your cart.</div>
+            </div>
+          ) : data.pair ? (
+            <div className="rounded-xl bg-white p-3 text-[13px] ring-1 ring-line">
+              <div className="font-extrabold">No single place has everything nearby.</div>
+              <div className="mt-1">
+                Best two: <b>{data.pair.first.restaurant.name}</b> ({data.pair.first.dishes.map((d) => d.name).join(", ")}) +{" "}
+                <b>{data.pair.second.restaurant.name}</b> ({data.pair.second.dishes.map((d) => d.name).join(", ")}): {inr(data.pair.allIn)} all-in, one extra fee of{" "}
+                {inr(data.pair.extraFee)}.
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-xl bg-white p-3 text-[13px] text-mute ring-1 ring-line">
+              {data.missing.length ? `Nothing open nearby has ${data.missing.join(", ")}.` : "No match nearby. Try fewer or simpler cravings."}
+            </div>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -411,20 +567,21 @@ function MenuRow({ it, qty, busy, disabled, onChange }: { it: MenuItem; qty: num
           <button
             disabled={disabled}
             onClick={() => onChange(1)}
-            className="w-full rounded-lg bg-white py-1.5 text-[14px] font-extrabold text-emerald-700 shadow ring-1 ring-line disabled:opacity-60"
+            aria-label={`Add ${it.name}`}
+            className="w-full rounded-lg bg-white py-1.5 text-[14px] font-extrabold text-[#3f7a2b] shadow ring-1 ring-line disabled:opacity-60"
           >
             {busy ? <Spinner className="h-3.5 w-3.5" /> : "ADD"}
           </button>
         ) : (
           <div className="flex w-full items-center justify-between rounded-lg bg-white py-1 shadow ring-1 ring-line">
-            <button disabled={disabled} onClick={() => onChange(-1)} className="px-2.5 text-[18px] font-bold text-emerald-700" aria-label={`Remove one ${it.name}`}>
+            <button disabled={disabled} onClick={() => onChange(-1)} className="px-2.5 text-[18px] font-bold text-[#3f7a2b]" aria-label={`Remove one ${it.name}`}>
               −
             </button>
-            <span className="text-[14px] font-extrabold text-emerald-700">{busy ? <Spinner className="h-3.5 w-3.5" /> : qty}</span>
+            <span className="text-[14px] font-extrabold text-[#3f7a2b]">{busy ? <Spinner className="h-3.5 w-3.5" /> : qty}</span>
             <button
               disabled={disabled || it.needsCustomisation}
               onClick={() => onChange(1)}
-              className="px-2.5 text-[18px] font-bold text-emerald-700 disabled:text-zinc-300"
+              className="px-2.5 text-[18px] font-bold text-[#3f7a2b] disabled:text-zinc-300"
               aria-label={`Add one ${it.name}`}
             >
               +
@@ -437,30 +594,25 @@ function MenuRow({ it, qty, busy, disabled, onChange }: { it: MenuItem; qty: num
 }
 
 function HostelStrip({ restaurantId }: { restaurantId: string }) {
-  const [data, setData] = useState<{ group: HostelGroup; split: FeeSplit | null } | null>(null);
+  const [drop, setDrop] = useState<DropStatus | null>(null);
   const { cart } = usePocket();
   const { on } = useHostelOptIn();
   useEffect(() => {
     if (!on) return;
-    api<{ group: HostelGroup; split: FeeSplit | null }>(`/api/hostel?restaurantId=${encodeURIComponent(restaurantId)}`)
-      .then(setData)
-      .catch(() => setData(null));
+    api<{ drops: DropStatus[] }>("/api/hostel")
+      .then((r) => setDrop(r.drops.find((d) => d.status === "open") ?? null))
+      .catch(() => setDrop(null));
   }, [restaurantId, cart?.bill.deliveryFee, on]);
-  if (!on || !data) return null;
+  if (!on || !drop) return null;
   return (
     <div className="mt-3 rounded-xl bg-[#FFE7D6] p-3 text-[#282C3F] ring-1 ring-[#FC8019]/30">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[22px] font-extrabold leading-none text-[#FC8019]">{data.group.orders}</span>
-        <div className="flex-1 text-[12.5px] font-semibold">
-          hostelmates ordering here · group locks in {data.group.minutesLeft} min
+      <div className="flex items-start justify-between gap-2">
+        <div className="text-[13px] font-semibold leading-snug">
+          {drop.timeLabel} gate drop: <b className="text-[#FC8019]">{drop.joined} orders joined</b>, fee now <b>{inr(drop.feeEach)} each</b>. Join before {drop.closesLabel}?
         </div>
         <Tag kind="sim" />
       </div>
-      {data.split && data.split.deliveryFee > 0 && (
-        <div className="mt-1.5 text-[12px]">
-          {data.group.riders} riders instead of {data.group.orders}: your <b>{inr(data.split.deliveryFee)}</b> fee splits {data.split.ordersInBundle} ways, you pay {inr(data.split.yourShare)}. See the Hostel tab.
-        </div>
-      )}
+      <div className="mt-1 text-[11.5px] text-[#282C3F]/70">Check with Pocket at checkout to see what joining saves on this cart, or open the Drops tab.</div>
     </div>
   );
 }
@@ -468,7 +620,7 @@ function HostelStrip({ restaurantId }: { restaurantId: string }) {
 function CartBar({ cart, onOpen }: { cart: FoodCartView; onOpen: () => void }) {
   return (
     <div className="sticky bottom-3 z-20 px-4 pt-3">
-      <button onClick={onOpen} className="slideup flex w-full items-center justify-between rounded-2xl bg-emerald-600 px-4 py-3 text-white shadow-lg">
+      <button onClick={onOpen} className="slideup flex w-full items-center justify-between rounded-2xl bg-[#60B246] px-4 py-3 text-white shadow-lg">
         <span className="text-left">
           <span className="block text-[12px] font-semibold opacity-90">
             {cart.itemCount} item{cart.itemCount === 1 ? "" : "s"} · {cart.restaurantName ?? "Swiggy cart"}
@@ -514,7 +666,9 @@ function Bill({ cart }: { cart: FoodCartView }) {
   const rows: Array<[string, number | undefined, string?]> = [
     ["Item total", cart.bill.itemTotal],
     ["Delivery fee", cart.bill.deliveryFee],
-    ["Taxes and charges", cart.bill.taxesAndCharges],
+    ["Platform fee", cart.bill.platformFee],
+    ["Packaging", cart.bill.packagingFee],
+    ["Taxes", cart.bill.taxesAndCharges],
   ];
   return (
     <div className="space-y-1 text-[13px]">
@@ -533,7 +687,7 @@ function Bill({ cart }: { cart: FoodCartView }) {
         </div>
       ) : null}
       <div className="flex justify-between border-t border-dashed border-line pt-1.5 text-[15px] font-extrabold">
-        <span>To pay</span>
+        <span>All-in</span>
         <span>{inr(cart.bill.toPay)}</span>
       </div>
     </div>
@@ -544,6 +698,7 @@ const g = { pot: "meals" as PotId, checkId: null as string | null };
 
 function CartView({ onBack, onChecked }: { onBack: () => void; onChecked: () => void }) {
   const { cart, setCart } = usePocket();
+  const { on: drops } = useHostelOptIn();
   const [pot, setPotState] = useState<PotId>(g.pot);
   const setPot = (p: PotId) => {
     g.pot = p;
@@ -602,7 +757,7 @@ function CartView({ onBack, onChecked }: { onBack: () => void; onChecked: () => 
               setBusy(true);
               setErr(null);
               try {
-                const r = await api<CheckData>("/api/food/check", { body: { pot } });
+                const r = await api<CheckData>("/api/food/check", { body: { pot, drops } });
                 checkStore.data = r;
                 onChecked();
               } catch (e) {
@@ -614,7 +769,7 @@ function CartView({ onBack, onChecked }: { onBack: () => void; onChecked: () => 
           >
             ✦ Check with Pocket before paying
           </Button>
-          <div className="text-center text-[11.5px] text-mute">Reads your live cart, the menu, Swiggy coupons and Instamart prices.</div>
+          <div className="text-center text-[11.5px] text-mute">Reads your live cart, the menu, Swiggy coupons, Instamart prices and tonight&apos;s drops.</div>
         </>
       )}
     </div>
@@ -642,6 +797,7 @@ interface CopilotReply {
 
 function CheckView({ onBack, onPlaced }: { onBack: () => void; onPlaced: () => void }) {
   const { cart, setCart, snapshot, setLastOrder, refreshSnapshot, bumpMoney } = usePocket();
+  const { on: drops } = useHostelOptIn();
   const [data, setData] = useState<CheckData | null>(checkStore.data);
   const [copilot, setCopilot] = useState<CopilotReply | null>(null);
   const [copilotFailed, setCopilotFailed] = useState(false);
@@ -669,19 +825,17 @@ function CheckView({ onBack, onPlaced }: { onBack: () => void; onPlaced: () => v
   if (!data) return <Loading label="No cart check yet" />;
   const { result } = data;
   const potLabel = data.pot === "meals" ? "Meals" : "Treat";
-  const tone = result.verdict === "over" ? "bg-red-50 ring-red-200 text-red-900" : result.verdict === "tight" ? "bg-amber-50 ring-amber-200 text-amber-900" : "bg-emerald-50 ring-emerald-200 text-emerald-900";
+  const over = result.cartTotal - result.potBefore.remaining;
   const headline =
-    result.verdict === "over"
-      ? `Over your ${potLabel} pot by ${inr(result.cartTotal - result.potBefore.remaining)}`
-      : result.verdict === "tight"
-        ? `Fits, but above your safe ${inr(result.potBefore.safeDailySpend)}/day`
-        : `Fits your ${potLabel} pot`;
+    over > 0
+      ? `${inr(result.cartTotal)} all-in is ${inr(over)} more than your ${potLabel} pot has left`
+      : `${inr(result.cartTotal)} all-in leaves ${inr(result.potAfter.remaining)} for ${plural(result.daysAfterToday, "day")}`;
 
   const recheck = async () => {
     setRechecking(true);
     setErr(null);
     try {
-      const r = await api<CheckData>("/api/food/check", { body: { pot: data.pot } });
+      const r = await api<CheckData>("/api/food/check", { body: { pot: data.pot, drops } });
       checkStore.data = r;
       setData(r);
       setCart(r.cart);
@@ -727,24 +881,59 @@ function CheckView({ onBack, onPlaced }: { onBack: () => void; onPlaced: () => v
         <Tag kind="engine" />
       </div>
 
-      <section className={`pop rounded-2xl p-4 ring-1 ${tone}`}>
-        <div className="text-[17px] font-extrabold leading-snug">{headline}</div>
+      <section className="pop rounded-2xl bg-ink p-4 text-white">
+        <div className="flex items-center justify-between">
+          <div className="text-[11.5px] font-bold uppercase tracking-wide text-white/60">All-in price</div>
+          <Tag kind="live" tool="get_food_cart" />
+        </div>
+        <div className="mt-1 text-[40px] font-black leading-none">{inr(result.cartTotal)}</div>
+        <div className="mt-1.5 text-[15px] font-bold leading-snug">{headline}</div>
+        <div className="mt-1 text-[12px] text-white/70">
+          {result.onTrackAsIs === false
+            ? "As is, this week goes over budget."
+            : result.onTrackAsIs
+              ? "As is, this week stays on budget."
+              : ""}
+        </div>
+        <div className="mt-3 rounded-xl bg-white p-3 text-ink">
+          <Bill cart={data.cart} />
+        </div>
         <div className="mt-3 space-y-2 text-[12.5px]">
-          <PotLine label="Before this order" f={result.potBefore} pot={data.pot} />
           <PotLine label="After this order" f={result.potAfter} pot={data.pot} />
-          {result.potAfterBest && result.best && <PotLine label="After the best move" f={result.potAfterBest} pot={data.pot} highlight />}
+          {result.potAfterBest && result.best && result.best.kind !== "drop" && <PotLine label="After the best move" f={result.potAfterBest} pot={data.pot} highlight />}
         </div>
       </section>
 
-      <section className="rounded-2xl bg-gradient-to-br from-[#fff4ea] to-white p-4 ring-1 ring-orange-200">
+      {result.suggestions[0] ? (
+        <section className="space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="text-[15px] font-extrabold">Best move</div>
+            <Tag kind="engine" />
+          </div>
+          <MoveCard
+            s={result.suggestions[0]}
+            best
+            taken={taken[result.suggestions[0].id]}
+            busy={busyMove === result.suggestions[0].id}
+            disabled={!!busyMove || !!taken[result.suggestions[0].id]}
+            onTake={() => take(result.suggestions[0])}
+          />
+        </section>
+      ) : (
+        <div className="rounded-2xl bg-white p-4 text-[13px] text-mute ring-1 ring-line">
+          Nothing cheaper worth suggesting on this menu, and no coupon applies. This cart is already lean.
+        </div>
+      )}
+
+      <section className="rounded-2xl bg-gradient-to-br from-[#FFE7D6] to-white p-4 ring-1 ring-[#FC8019]/30">
         <div className="mb-1.5 flex items-center justify-between">
-          <div className="text-[12px] font-extrabold uppercase tracking-wide text-swiggy-dark">✦ Pocket copilot</div>
+          <div className="text-[12px] font-extrabold uppercase tracking-wide text-swiggy-dark">Pocket copilot</div>
           {copilot && <Tag kind={copilot.source === "llm" ? "claude" : "template"} />}
         </div>
         {copilot ? (
           <p className="pop text-[14.5px] font-medium leading-snug">{copilot.text}</p>
         ) : copilotFailed ? (
-          <p className="text-[13px] text-mute">Copilot is offline; the numbers below are all you need.</p>
+          <p className="text-[13px] text-mute">Copilot is offline; the numbers above are all you need.</p>
         ) : (
           <div className="space-y-1.5 py-1">
             <div className="shimmer h-3.5 w-full rounded" />
@@ -753,25 +942,22 @@ function CheckView({ onBack, onPlaced }: { onBack: () => void; onPlaced: () => v
         )}
       </section>
 
-      <section className="space-y-2.5">
-        <div className="flex items-center justify-between">
-          <div className="text-[15px] font-extrabold">Ways to spend less</div>
-          {savedTotal > 0 && <span className="pop rounded-full bg-emerald-600 px-2.5 py-1 text-[12px] font-bold text-white">Saved {inr(savedTotal)}</span>}
+      {result.suggestions.length > 1 && (
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between">
+            <div className="text-[15px] font-extrabold">Other moves</div>
+            {savedTotal > 0 && <span className="pop rounded-full bg-[#60B246] px-2.5 py-1 text-[12px] font-bold text-white">Saved {inr(savedTotal)}</span>}
+          </div>
+          {result.suggestions.slice(1).map((s) => (
+            <MoveCard key={s.id} s={s} best={false} taken={taken[s.id]} busy={busyMove === s.id} disabled={!!busyMove || !!taken[s.id]} onTake={() => take(s)} />
+          ))}
+        </section>
+      )}
+      {data.notes.map((n) => (
+        <div key={n} className="text-[11.5px] text-mute">
+          {n}
         </div>
-        {result.suggestions.length === 0 && (
-          <div className="rounded-2xl bg-white p-4 text-[13px] text-mute ring-1 ring-line">
-            Nothing cheaper worth suggesting on this menu, and no coupon applies. This cart is already lean.
-          </div>
-        )}
-        {result.suggestions.map((s, i) => (
-          <MoveCard key={s.id} s={s} best={i === 0} taken={taken[s.id]} busy={busyMove === s.id} disabled={!!busyMove || !!taken[s.id]} onTake={() => take(s)} />
-        ))}
-        {data.notes.map((n) => (
-          <div key={n} className="text-[11.5px] text-mute">
-            {n}
-          </div>
-        ))}
-      </section>
+      ))}
 
       <ErrorNote error={err} />
 
@@ -788,7 +974,7 @@ function CheckView({ onBack, onPlaced }: { onBack: () => void; onPlaced: () => v
           Re-check
         </Button>
         <Button className="flex-[2]" disabled={liveCart.empty} onClick={() => setConfirm(true)}>
-          Place order · {inr(liveCart.bill.toPay)}
+          Place order · {inr(liveCart.bill.toPay)} all-in
         </Button>
       </div>
 
@@ -813,7 +999,7 @@ function CheckView({ onBack, onPlaced }: { onBack: () => void; onPlaced: () => v
 
 function PotLine({ label, f, pot, highlight }: { label: string; f: CartCheckResult["potBefore"]; pot: PotId; highlight?: boolean }) {
   return (
-    <div className={highlight ? "rounded-lg bg-white/70 p-2 ring-1 ring-emerald-300" : ""}>
+    <div className={highlight ? "rounded-lg bg-white/10 p-2 ring-1 ring-[#60B246]" : ""}>
       <div className="flex justify-between font-semibold">
         <span>{label}</span>
         <span className="shrink-0 text-right">
@@ -854,7 +1040,23 @@ function MoveCard({
   let detail = "";
   let action = "Apply";
   let saving = "";
-  if (s.kind === "swap") {
+  let pill = "";
+  let simulated = false;
+  if (s.kind === "swap" && s.healthier) {
+    icon = "🥗";
+    pill = s.healthier;
+    title = `Swap to ${s.toName}`;
+    detail = `instead of ${s.fromName} (${inr(s.fromPrice)} → ${inr(s.toPrice)}): a ${s.healthier} pick at a similar price`;
+    action = "Swap";
+    saving = s.savings !== null ? (s.savings >= 0 ? `Save ${inr(s.savings)}` : `${inr(-s.savings)} more`) : "";
+  } else if (s.kind === "drop") {
+    icon = "🛵";
+    simulated = true;
+    title = `Join the ${s.dropTime} drop`;
+    detail = `${s.joined} orders joined at the gate · delivery ${inr(s.deliveryFee)} → ${inr(s.feeEach)} each · closes ${s.closes}`;
+    action = "Join";
+    saving = s.savings !== null ? `${inr(s.savings)} cheaper` : "";
+  } else if (s.kind === "swap") {
     icon = "🔁";
     title = `Swap to ${s.toName}`;
     detail = `instead of ${s.fromName} (${inr(s.fromPrice)} → ${inr(s.toPrice)}${s.quantity > 1 ? ` × ${s.quantity}` : ""})`;
@@ -872,7 +1074,7 @@ function MoveCard({
     detail = [s.title, s.description].filter(Boolean).join(" · ");
     saving =
       s.savings === null ? "Swiggy shows the saving when applied" : s.basis === "server" ? `Save ${inr(s.savings)}` : `Save up to ${inr(s.savings)}`;
-  } else {
+  } else if (s.kind === "instamart") {
     icon = "🛒";
     title = `${s.productName} on Instamart`;
     detail =
@@ -890,11 +1092,15 @@ function MoveCard({
         </div>
         <div className="min-w-0 flex-1">
           {best && <div className="mb-0.5 text-[10.5px] font-extrabold uppercase tracking-wide text-swiggy">Best move</div>}
-          <div className="text-[14.5px] font-extrabold leading-snug">{title}</div>
+          <div className="text-[14.5px] font-extrabold leading-snug">
+            {title}
+            {pill && <span className="ml-1.5 rounded-full bg-[#60B246]/15 px-2 py-0.5 align-middle text-[10.5px] font-bold uppercase text-[#60B246]">{pill}</span>}
+          </div>
           {detail && <div className="mt-0.5 text-[12px] leading-snug text-mute">{detail}</div>}
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
             {saving && <span className="text-[13px] font-extrabold text-good">{saving}</span>}
             <Tag kind="live" tool={s.source.tool} server={s.source.server} />
+            {simulated && <Tag kind="sim">drop</Tag>}
           </div>
           {s.kind === "coupon" && s.basis !== "server" && s.savings !== null && (
             <div className="mt-1 text-[10.5px] text-mute">Estimate from Swiggy&apos;s coupon terms; the real discount comes back from apply_food_coupon.</div>
@@ -911,9 +1117,9 @@ function MoveCard({
         </div>
       </div>
       {taken && (
-        <div className={`mt-2 rounded-lg px-2.5 py-1.5 text-[12px] ${taken.ok ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-800"}`}>
+        <div className={`mt-2 rounded-lg px-2.5 py-1.5 text-[12px] ${taken.ok ? "bg-[#60B246]/10 text-[#282C3F]" : "bg-red-50 text-red-800"}`}>
           {taken.message}
-          {taken.ok && taken.saved !== undefined && taken.saved > 0 && <> Saved <b>{inr(taken.saved)}</b>, measured from Swiggy&apos;s own totals.</>}
+          {taken.ok && taken.saved !== undefined && taken.saved > 0 && s.kind !== "drop" && <> Saved <b>{inr(taken.saved)}</b>, measured from Swiggy&apos;s own totals.</>}
         </div>
       )}
     </div>
@@ -943,6 +1149,7 @@ function ConfirmOrder({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<Err>(null);
   const [uncertain, setUncertain] = useState<string | null>(null);
+  const [ready, setReady] = useState<string | null>(null);
   const demo = useDemo();
   useEffect(() => {
     if (!open) return;
@@ -987,9 +1194,15 @@ function ConfirmOrder({
         </div>
         {overCap && <div className="text-[12.5px] font-semibold text-bad">Swiggy MCP orders are capped at ₹1,000. Remove something first.</div>}
         {!cod && <div className="text-[12.5px] font-semibold text-bad">Cash on delivery isn&apos;t offered for this cart. Pay in the Swiggy app.</div>}
-        {!enabled && (
-          <div className="rounded-lg bg-amber-50 p-2.5 text-[12px] text-amber-900 ring-1 ring-amber-200">
-            Real order placement is switched off on this server. Set <code className="font-mono">SWIGGY_ALLOW_ORDER_PLACEMENT=true</code> to place it.
+        {!enabled && !ready && (
+          <div className="rounded-lg bg-[#FFE7D6] p-2.5 text-[12px] text-[#282C3F]">
+            Real ordering is off (<code className="font-mono">ALLOW_REAL_ORDER=false</code>), so this stops at &quot;Order ready to place&quot;. Nothing is ordered.
+          </div>
+        )}
+        {ready && (
+          <div className="pop rounded-xl bg-[#60B246]/10 p-3 text-[#282C3F] ring-1 ring-[#60B246]/40">
+            <div className="text-[15px] font-extrabold">Order ready to place (demo mode)</div>
+            <div className="mt-0.5 text-[12.5px]">{ready}</div>
           </div>
         )}
         <ErrorNote error={err} />
@@ -1000,15 +1213,16 @@ function ConfirmOrder({
         <Button
           className="w-full !py-3.5 text-[15px]"
           busy={busy}
-          disabled={!enabled || overCap || !cod || cart.empty || !!uncertain}
+          disabled={overCap || !cod || cart.empty || !!uncertain || !!ready}
           onClick={async () => {
             setBusy(true);
             setErr(null);
             try {
-              const r = await api<{ status: "placed" | "uncertain"; order?: PlacedOrder; message: string }>("/api/food/order", {
+              const r = await api<{ status: "placed" | "uncertain" | "ready"; order?: PlacedOrder; message: string }>("/api/food/order", {
                 body: { confirm: true, pot, toPay: cart.bill.toPay },
               });
               if (r.status === "placed" && r.order) onPlaced(r.order);
+              else if (r.status === "ready") setReady("Nothing was ordered or charged. Set ALLOW_REAL_ORDER=true locally to place real orders.");
               else setUncertain(r.message);
             } catch (e) {
               setErr(toErr(e));
@@ -1017,11 +1231,11 @@ function ConfirmOrder({
             }
           }}
         >
-          Place order for {inr(cart.bill.toPay)}
+          {ready ? "Ready" : `Place order for ${inr(cart.bill.toPay)}`}
         </Button>
         <div className="text-center text-[11px] text-mute">
-          {demo
-            ? "Demo: this goes to the built-in test double. No real order is placed."
+          {demo || !enabled
+            ? "Demo mode: no order is placed."
             : "This places a real Swiggy order. It is sent once and never retried."}
         </div>
       </div>
@@ -1065,7 +1279,7 @@ function TrackingView({ onDone }: { onDone: () => void }) {
   const o = orders?.[0];
   return (
     <div className="space-y-4 px-5 pt-1">
-      <div className="pop rounded-3xl bg-emerald-600 p-5 text-white">
+      <div className="pop rounded-3xl bg-[#60B246] p-5 text-white">
         <div className="flex items-center justify-between gap-2">
           <div className="text-[13px] font-semibold opacity-90">Order {lastOrder.status?.toLowerCase() ?? "placed"}</div>
           <span className="rounded-full bg-white/95 p-[1px]">
@@ -1115,7 +1329,7 @@ function TrackingView({ onDone }: { onDone: () => void }) {
         </div>
       </div>
       <div className="rounded-2xl bg-white p-4 text-[13px] text-ink-soft ring-1 ring-line">
-        Booked in your Pocket. Check the Pocket tab for the new forecast, and Wrapped for what you saved.
+        Booked in your Pocket. Check the Pocket tab for the new forecast, and Recap for what you saved.
       </div>
       <Button
         tone="soft"

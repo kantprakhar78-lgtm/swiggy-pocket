@@ -3,7 +3,7 @@ import { body, isPot, json } from "@/lib/pocket/http";
 
 // POST /api/food/order {confirm: true, pot, toPay} -> Food place_food_order (Cash on delivery).
 // A REAL order: only after the user confirmed the cart, total and address on screen,
-// only with SWIGGY_ALLOW_ORDER_PLACEMENT=true, never retried.
+// only with ALLOW_REAL_ORDER=true, never retried.
 export async function POST(request: Request) {
   const b = await body<{ confirm: boolean; pot: string; toPay: number }>(request);
   return json(async () => {

@@ -13,11 +13,24 @@ export interface Pot {
 /** Where a ledger entry came from. "sample" rows are seeded demo history. */
 export type LedgerSource = "sample" | "swiggy-food-order" | "swiggy-instamart-order";
 
-export type SavingKind = "swap" | "coupon" | "instamart" | "hostel-split";
+/** How Pocket helped save: a cheaper dish, a coupon, Instamart instead of delivery, a Hostel Drop's shared fee. */
+export type SavingKind = "swap" | "coupon" | "instamart" | "drop";
+
+/** The one-time "Set up your month": where the food budget comes from. */
+export interface MonthSetup {
+  /** Monthly allowance in rupees. */
+  allowance: number;
+  /** Day of the month it arrives (1-28). */
+  arrivesOnDay: number;
+  /** How much of it goes to food (the three pots add up to this). */
+  foodBudget: number;
+}
 
 export interface LedgerEntry {
   id: string;
   date: string; // YYYY-MM-DD (IST)
+  /** Time of day (IST, HH:MM), when known. */
+  time?: string;
   pot: PotId;
   amount: number;
   label: string;
@@ -56,6 +69,8 @@ export interface MenuItem {
   imageUrl?: string;
   /** Has size/portion variants that must be picked: Pocket leaves these to the Swiggy app. */
   needsCustomisation?: boolean;
+  /** Labels from the menu such as "lighter" or "high protein" (healthier swaps). */
+  tags?: string[];
   /** Anything the Swiggy tool needs to add this item to the cart (variants, addons...). */
   addRef?: unknown;
 }
@@ -74,6 +89,7 @@ export interface CartBill {
   itemTotal: number;
   deliveryFee?: number;
   platformFee?: number;
+  packagingFee?: number;
   taxesAndCharges?: number;
   discount?: number;
   toPay: number;

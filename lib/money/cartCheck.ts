@@ -2,7 +2,7 @@ import { daysBetween, monthEnd } from "./dates";
 import { forecastPot, type PotForecast } from "./forecast";
 import { rupees } from "./format";
 import { meaningfulTokens, sharedTokens } from "./text";
-import { dayCheck } from "./streaks";
+import { keepsWeekOnBudget } from "./streaks";
 import type { Coupon, FoodCart, InstamartProduct, LedgerEntry, MenuItem, Pot } from "./types";
 
 // Thresholds are product decisions, kept here so they are easy to defend.
@@ -13,8 +13,16 @@ export const RULES = {
   minSwapPriceRatio: 0.4,
   /** Instamart alternative must save at least this much versus the dish line. */
   minInstamartSaving: 20,
-  maxSuggestions: 4,
+  /** A dish tagged lighter / high protein is preferred when it costs at most this much more than the plain pick. */
+  healthierWithin: 30,
+  maxSuggestions: 5,
 } as const;
+
+/** Menu tags that mark a healthier dish. */
+const HEALTHY_TAGS = ["lighter", "high protein"];
+export function healthyTag(m: { tags?: string[] }): string | undefined {
+  return m.tags?.find((t) => HEALTHY_TAGS.includes(t.toLowerCase()));
+}
 
 export type Verdict = "fits" | "tight" | "over";
 
@@ -40,6 +48,8 @@ export interface SwapSuggestion extends SuggestionBase {
   toPrice: number;
   quantity: number;
   matchedOn: string[]; // shared words, or ["category:<name>"]
+  /** Set when this is the healthier pick ("lighter", "high protein"). */
+  healthier?: string;
 }
 
 export interface CouponSuggestion extends SuggestionBase {
@@ -70,7 +80,29 @@ export interface SwapCouponSuggestion extends SuggestionBase {
   coupon: CouponSuggestion;
 }
 
-export type Suggestion = SwapSuggestion | CouponSuggestion | InstamartSuggestion | SwapCouponSuggestion;
+/** Join the next Hostel Drop: the real delivery fee, shared (the drop itself is simulated). */
+export interface DropSuggestion extends SuggestionBase {
+  kind: "drop";
+  dropId: string;
+  /** "8:30 pm" */
+  dropTime: string;
+  /** "8:15 pm" */
+  closes: string;
+  deliveryFee: number;
+  feeEach: number;
+  joined: number;
+}
+
+export type Suggestion = SwapSuggestion | CouponSuggestion | InstamartSuggestion | SwapCouponSuggestion | DropSuggestion;
+
+/** The next drop you can join, as the cart check sees it. */
+export interface DropOffer {
+  id: string;
+  timeLabel: string;
+  closesLabel: string;
+  joined: number;
+  feeEach: number;
+}
 
 export interface CartCheckInput {
   today: string;
@@ -84,8 +116,10 @@ export interface CartCheckInput {
   /** Instamart results that could replace the whole cart (searched for snack/drink or late-night carts). */
   instamartCartMatches?: InstamartProduct[];
   sources: { menu: Provenance; coupons: Provenance; instamart: Provenance };
-  /** All pots, to judge whether the order keeps the on-track streak. */
+  /** All pots, to judge whether the order keeps this week on budget. */
   pots?: Pot[];
+  /** The next Hostel Drop, when the student has drops switched on. */
+  drop?: DropOffer | null;
 }
 
 export interface CartCheckResult {
@@ -99,7 +133,7 @@ export interface CartCheckResult {
   potAfterBest: PotForecast | null;
   /** Days in the month after today (what "leaves ₹X for N days" refers to). */
   daysAfterToday: number;
-  /** Would today count as an on-track day? (null when pots weren't given) */
+  /** Can this week still end on budget after this order? (null when pots weren't given) */
   onTrackAsIs: boolean | null;
   onTrackAfterBest: boolean | null;
 }
@@ -122,6 +156,7 @@ export function findSwaps(cart: FoodCart, menu: MenuItem[], source: Provenance):
   for (const line of cart.lines) {
     let best: SwapSuggestion | null = null;
     let bestRank: [number, number, number] = [0, 0, 0];
+    const candidates: Array<{ m: MenuItem; savings: number; shared: string[]; tag?: string }> = [];
     for (const m of menu) {
       // Only dishes Pocket can put in the cart itself (no size/portion choice needed).
       if (inCart.has(m.id) || m.inStock === false || m.needsCustomisation) continue;
@@ -137,6 +172,7 @@ export function findSwaps(cart: FoodCart, menu: MenuItem[], source: Provenance):
 
       const savings = rupees((line.unitPrice - m.price) * line.quantity);
       if (savings < RULES.minSwapSaving) continue;
+      candidates.push({ m, savings, shared, tag: healthyTag(m) });
 
       // Prefer a closer match (shared words beat same category), then the same diet
       // (egg biryani before veg biryani for a chicken biryani), then the bigger saving.
@@ -161,9 +197,94 @@ export function findSwaps(cart: FoodCart, menu: MenuItem[], source: Provenance):
         };
       }
     }
-    if (best) out.push(best);
+    if (best) {
+      // Prefer a dish tagged lighter / high protein when it costs at most
+      // RULES.healthierWithin more than the plain pick (and still saves enough).
+      const healthier = candidates
+        .filter((c) => c.tag && c.m.price <= best!.toPrice + RULES.healthierWithin && c.m.id !== best!.toItemId)
+        .sort((a, b) => a.m.price - b.m.price)[0];
+      if (healthier && !healthyTag({ tags: menu.find((x) => x.id === best!.toItemId)?.tags })) {
+        best = {
+          ...best,
+          id: `swap:${line.itemId}->${healthier.m.id}`,
+          toItemId: healthier.m.id,
+          toName: healthier.m.name,
+          toPrice: healthier.m.price,
+          savings: healthier.savings,
+          matchedOn: healthier.shared.length ? healthier.shared : [`category:${healthier.m.category}`],
+          healthier: healthier.tag,
+        };
+      } else if (healthyTag({ tags: menu.find((x) => x.id === best!.toItemId)?.tags })) {
+        best = { ...best, healthier: healthyTag({ tags: menu.find((x) => x.id === best!.toItemId)?.tags }) };
+      }
+      out.push(best);
+    }
   }
   return out;
+}
+
+/**
+ * Healthier swaps at a similar price: dishes tagged lighter / high protein on
+ * the same menu, within RULES.healthierWithin of the cart dish (cheaper or a
+ * little dearer), matched like a swap. Skips lines that already have a
+ * healthier cheaper swap.
+ */
+export function findHealthierSwaps(cart: FoodCart, menu: MenuItem[], source: Provenance, already: SwapSuggestion[]): SwapSuggestion[] {
+  const inCart = new Set(cart.lines.map((l) => l.itemId));
+  const out: SwapSuggestion[] = [];
+  for (const line of cart.lines) {
+    if (already.some((s) => s.fromItemId === line.itemId && s.healthier)) continue;
+    let best: SwapSuggestion | null = null;
+    for (const m of menu) {
+      const tag = healthyTag(m);
+      if (!tag || inCart.has(m.id) || m.inStock === false || m.needsCustomisation || !(m.price > 0)) continue;
+      if (Math.abs(m.price - line.unitPrice) > RULES.healthierWithin) continue;
+      if (line.isVeg === true && m.isVeg === false) continue;
+      const shared = sharedTokens(line.name, m.name);
+      const sameCategory = !!line.category && !!m.category && line.category === m.category;
+      if (!shared.length && !sameCategory) continue;
+      const savings = rupees((line.unitPrice - m.price) * line.quantity);
+      if (!best || savings > (best.savings ?? -Infinity)) {
+        best = {
+          kind: "swap",
+          id: `swap:${line.itemId}->${m.id}`,
+          savings,
+          source,
+          fromItemId: line.itemId,
+          fromName: line.name,
+          fromPrice: line.unitPrice,
+          toItemId: m.id,
+          toName: m.name,
+          toPrice: m.price,
+          quantity: line.quantity,
+          matchedOn: shared.length ? shared : [`category:${m.category}`],
+          healthier: tag,
+        };
+      }
+    }
+    if (best && !already.some((s) => s.id === best!.id)) out.push(best);
+  }
+  return out;
+}
+
+/** "₹31 cheaper if you join the 8:30 pm drop": the cart's real delivery fee minus the drop's fee per person. */
+export function dropMove(cart: FoodCart, drop: DropOffer | null | undefined): DropSuggestion | null {
+  const fee = cart.bill.deliveryFee;
+  if (!drop || fee === undefined || !(fee > 0)) return null;
+  const savings = rupees(fee - drop.feeEach);
+  if (savings < 1) return null;
+  return {
+    kind: "drop",
+    id: `drop:${drop.id}`,
+    savings,
+    source: { server: "food", tool: "get_food_cart" },
+    dropId: drop.id,
+    dropTime: drop.timeLabel,
+    closes: drop.closesLabel,
+    deliveryFee: fee,
+    feeEach: drop.feeEach,
+    joined: drop.joined,
+  };
 }
 
 export function couponSavings(c: Coupon, itemTotal: number): { savings: number | null; basis: CouponSuggestion["basis"] } {
@@ -326,9 +447,12 @@ export function checkCart(input: CartCheckInput): CartCheckResult {
   const swaps = findSwaps(cart, input.menu, input.sources.menu);
   const coupon = bestCoupon(cart, input.coupons, input.sources.coupons);
   const combo = swapThenCoupon(cart, swaps, input.coupons, input.sources);
+  const drop = dropMove(cart, input.drop);
   const suggestions = rankSuggestions([
     ...(combo ? [combo] : []),
     ...swaps,
+    ...findHealthierSwaps(cart, input.menu, input.sources.menu, swaps),
+    ...(drop ? [drop] : []),
     ...(coupon ? [coupon] : []),
     ...findInstamartAlternatives(cart, input.instamartMatches, input.sources.instamart),
     ...(() => {
@@ -340,7 +464,7 @@ export function checkCart(input: CartCheckInput): CartCheckResult {
   const best = suggestions[0] ?? null;
   const bestTotal = best && best.savings !== null ? rupees(cartTotal - best.savings) : null;
   const potAfterBest = bestTotal !== null ? forecastPot(pot, ledger, today, bestTotal) : null;
-  const onTrack = (amount: number) => (input.pots ? dayCheck(input.pots, ledger, today, { pot: pot.id, amount }).onTrack : null);
+  const onTrack = (amount: number) => (input.pots ? keepsWeekOnBudget(input.pots, ledger, today, { pot: pot.id, amount }) : null);
 
   return {
     verdict: verdictFor(cartTotal, potBefore),

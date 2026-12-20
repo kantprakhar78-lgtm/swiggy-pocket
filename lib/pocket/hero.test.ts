@@ -13,6 +13,7 @@ const menu: MenuItem[] = [
   { id: "m_1201", name: "Large Farmhouse Pizza", price: 341, isVeg: true, category: "Pizzas" },
   { id: "m_1211", name: "Margherita Pizza", price: 199, isVeg: true, category: "Pizzas", needsCustomisation: true },
   { id: "m_1212", name: "Chicken Tikka Pizza", price: 329, isVeg: false, category: "Pizzas" },
+  { id: "m_1213", name: "Whole Wheat Veggie Pizza", price: 329, isVeg: true, category: "Pizzas", tags: ["lighter"] },
   { id: "m_1221", name: "Pizza + Garlic Bread Combo", price: 241, isVeg: true, category: "Combos" },
   { id: "m_1231", name: "Garlic Bread", price: 99, isVeg: true, category: "Sides" },
 ];
@@ -20,14 +21,14 @@ const cart: FoodCart = {
   restaurantId: "r_103",
   restaurantName: "Campus Pizza Lab",
   lines: [{ itemId: "m_1201", name: "Large Farmhouse Pizza", quantity: 1, unitPrice: 341, lineTotal: 341, isVeg: true, category: "Pizzas" }],
-  bill: { itemTotal: 341, deliveryFee: 39, taxesAndCharges: 20, toPay: 400 },
+  bill: { itemTotal: 341, deliveryFee: 39, platformFee: 10, packagingFee: 6, taxesAndCharges: 4, toPay: 400 },
 };
 const coupons: Coupon[] = [
   { code: "HOSTEL40", title: "Get ₹40 off", flatOff: 40, minOrder: 149, applicable: true },
   { code: "FLAT100", title: "FLAT ₹100 OFF", flatOff: 100, minOrder: 599, applicable: false },
 ];
 
-const result = checkCart({
+const input = {
   today: DAY,
   pot: DEFAULT_POTS[0],
   pots: DEFAULT_POTS,
@@ -37,10 +38,11 @@ const result = checkCart({
   coupons,
   instamartMatches: {},
   sources: { menu: src, coupons: src, instamart: src },
-});
+};
+const result = checkCart(input);
 
 describe("hero: Large Farmhouse Pizza on 22 Dec", () => {
-  it("₹400 now leaves ₹300 for 9 days and breaks the streak", () => {
+  it("₹400 all-in leaves ₹300 for 9 days and breaks this week's budget", () => {
     expect(result.cartTotal).toBe(400);
     expect(result.potAfter.remaining).toBe(300);
     expect(result.daysAfterToday).toBe(9);
@@ -57,8 +59,22 @@ describe("hero: Large Farmhouse Pizza on 22 Dec", () => {
   it("the template says the deck's sentence, and it passes the ₹ check", () => {
     const brief = cartCheckBrief(result, cart);
     const text = templateMessage(brief);
-    expect(text).toBe("₹400 now leaves ₹300 for 9 days. The ₹260 combo + coupon keeps you on track.");
+    expect(text).toBe("₹400 all-in leaves ₹300 for 9 days. The ₹260 combo + coupon keeps you on track.");
     expect(validateCopilotText(text, brief).ok).toBe(true);
+  });
+});
+
+describe("hero: the other moves", () => {
+  it("offers the 8:30 pm drop (₹39 delivery -> ₹8 each = ₹31 cheaper) and a lighter pizza, below the combo", () => {
+    const withDrop = checkCart({
+      ...input,
+      drop: { id: "dinner", timeLabel: "8:30 pm", closesLabel: "8:15 pm", joined: 14, feeEach: 8 },
+    });
+    expect(withDrop.best?.kind).toBe("swap+coupon");
+    const drop = withDrop.suggestions.find((s) => s.kind === "drop");
+    expect(drop?.savings).toBe(31);
+    const lighter = withDrop.suggestions.find((s) => s.kind === "swap" && s.healthier);
+    expect(lighter).toMatchObject({ toName: "Whole Wheat Veggie Pizza", healthier: "lighter", savings: 12 });
   });
 });
 

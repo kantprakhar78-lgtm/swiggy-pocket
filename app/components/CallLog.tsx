@@ -70,8 +70,8 @@ export function CallLog({ demo, onClose }: { demo: boolean; onClose?: () => void
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-3">
-          <span className={`flex items-center gap-1.5 text-[11px] ${demo ? "text-zinc-400" : "text-emerald-400"}`}>
-            <span className={`h-2 w-2 animate-pulse rounded-full ${demo ? "bg-zinc-400" : "bg-emerald-400"}`} /> listening
+          <span className={`flex items-center gap-1.5 text-[11px] ${demo ? "text-zinc-400" : "text-[#9ad77f]"}`}>
+            <span className={`h-2 w-2 animate-pulse rounded-full ${demo ? "bg-zinc-400" : "bg-[#60B246]"}`} /> listening
           </span>
           {onClose && (
             <button
@@ -95,16 +95,19 @@ export function CallLog({ demo, onClose }: { demo: boolean; onClose?: () => void
             <div className="flex items-center gap-2">
               <span
                 className={`rounded px-1.5 py-[1px] text-[10px] font-bold uppercase ${
-                  e.server === "food" ? "bg-orange-500/20 text-orange-300" : e.server === "copilot" ? "bg-amber-200/20 text-amber-200" : "bg-pink-500/20 text-pink-300"
+                  e.server === "food" ? "bg-orange-500/20 text-orange-300" : e.server === "copilot" ? "bg-amber-200/20 text-amber-200" : "bg-[#FFE7D6]/20 text-[#FFE7D6]"
                 }`}
               >
                 {e.server === "food" ? "food" : e.server === "copilot" ? "copilot" : "im"}
               </span>
               <span className="font-semibold text-white">{e.tool}</span>
-              <span className="ml-auto text-zinc-500">{e.ms} ms</span>
+              <span className={`rounded px-1 text-[10px] font-bold ${e.ok ? "bg-[#60B246]/20 text-[#9ad77f]" : "bg-red-500/20 text-red-300"}`}>{e.ok ? "OK" : "ERROR"}</span>
+              <span className="ml-auto text-zinc-500" title={e.at}>
+                {callTime(e.at)} · {e.ms} ms
+              </span>
             </div>
             {Object.keys(e.args).length > 0 && <div className="mt-1 break-all text-zinc-400">{compactArgs(e.args)}</div>}
-            <div className={`mt-1 ${e.ok ? "text-emerald-300" : "text-red-300"}`}>
+            <div className={`mt-1 ${e.ok ? "text-[#9ad77f]" : "text-red-300"}`}>
               {e.ok ? `→ ${e.summary ?? "ok"}` : `✕ ${e.error}`}
               {e.attempts > 1 && <span className="text-zinc-500"> · {e.attempts} attempts</span>}
             </div>
@@ -118,6 +121,12 @@ export function CallLog({ demo, onClose }: { demo: boolean; onClose?: () => void
       </div>
     </div>
   );
+}
+
+/** "20:01:07" in IST. */
+function callTime(at: string): string {
+  const d = new Date(at);
+  return Number.isNaN(d.getTime()) ? "" : new Date(d.getTime() + 330 * 60_000).toISOString().slice(11, 19);
 }
 
 function compactArgs(args: Record<string, unknown>): string {

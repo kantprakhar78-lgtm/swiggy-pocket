@@ -2,7 +2,7 @@
 
 import { useCallback, useSyncExternalStore } from "react";
 
-// Hostel group orders are opt-in and off by default. The choice lives in this
+// "Show me hostel drops": opt-in, on by default for the demo. The choice lives in this
 // browser only (localStorage); nothing about it is sent to the server.
 const KEY = "pocket:hostelGroups";
 const EVENT = "pocket:hostelGroups";
@@ -34,5 +34,5 @@ export function useHostelOptIn(): { on: boolean; decided: boolean; set: (on: boo
     }
     window.dispatchEvent(new Event(EVENT));
   }, []);
-  return { on: v === "on", decided: v !== null, set };
+  return { on: v !== "off", decided: v !== null, set };
 }

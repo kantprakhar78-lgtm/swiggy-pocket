@@ -130,6 +130,7 @@ function menuItem(raw: Obj, category: string): MenuItem | null {
     description: str(raw.description),
     inStock,
     isBestseller: bool(raw.isBestseller),
+    tags: arr(raw.tags).map(str).filter((t): t is string => !!t),
     imageUrl: str(raw.imageUrl),
     needsCustomisation: bool(raw.hasVariants) === true,
     addRef: { hasVariants: bool(raw.hasVariants), hasAddons: bool(raw.hasAddons) },
@@ -252,6 +253,8 @@ export function normaliseCart(payload: unknown): FoodCartView {
     bill: {
       itemTotal,
       deliveryFee: num(pricing.delivery_charge),
+      platformFee: num(pricing.platform_fee),
+      packagingFee: num(pricing.packaging_charge),
       taxesAndCharges: num(pricing.taxes_and_charges),
       discount: couponDiscount && couponDiscount > 0 ? couponDiscount : undefined,
       toPay,

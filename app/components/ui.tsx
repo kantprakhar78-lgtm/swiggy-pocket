@@ -31,7 +31,7 @@ export function Tag({
   const base = "inline-flex items-center gap-1 rounded-full px-2 py-[3px] text-[10px] font-bold uppercase tracking-wide leading-none whitespace-nowrap";
   if (kind === "live") {
     const label = env === "production" ? "Live" : env === "staging" ? "Staging" : env === "demo" ? "Demo" : "Mock";
-    const tone = env === "production" ? "bg-emerald-50 text-emerald-700 ring-emerald-600/20" : "bg-zinc-100 text-zinc-600 ring-zinc-400/30";
+    const tone = env === "production" ? "bg-[#60B246]/10 text-[#3f7a2b] ring-[#60B246]/30" : "bg-zinc-100 text-zinc-600 ring-zinc-400/30";
     return (
       <span
         className={`${base} ring-1 ${tone}`}
@@ -43,7 +43,7 @@ export function Tag({
               : "Real Swiggy MCP data"
         }
       >
-        <span className={`h-1.5 w-1.5 rounded-full ${env === "production" ? "bg-emerald-500" : "bg-zinc-400"}`} />
+        <span className={`h-1.5 w-1.5 rounded-full ${env === "production" ? "bg-[#60B246]" : "bg-zinc-400"}`} />
         {label}
         {tool && <span className="font-mono normal-case tracking-normal font-medium">· {tool}</span>}
       </span>
@@ -63,7 +63,7 @@ export function Tag({
     );
   if (kind === "engine")
     return (
-      <span className={`${base} bg-sky-50 text-sky-700 ring-1 ring-sky-500/25`} title="Computed by Pocket's deterministic TypeScript engine, not by the LLM">
+      <span className={`${base} bg-[#282C3F]/[0.06] text-[#282C3F] ring-1 ring-[#282C3F]/15`} title="Computed by Pocket's deterministic TypeScript engine, not by the LLM">
         Pocket engine
       </span>
     );

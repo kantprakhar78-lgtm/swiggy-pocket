@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { HomeBrief } from "./brief";
+import type { CartCheckBrief } from "./brief";
 
 const logged: Array<{ source: string; reason?: string }> = [];
 const reply = { text: "" };
@@ -22,10 +22,16 @@ vi.mock("@anthropic-ai/sdk", () => {
   return { default: Anthropic };
 });
 
-const brief = (streak: number): HomeBrief => ({
-  task: "home_nudge",
-  on_track_streak_days: streak,
-  pots: [{ name: "Meals", left: "₹700", safe_per_day_till_month_end: "₹70", runs_out_on: "29 Dec", days_short_of_month_end: 2, lasts_the_month: false }],
+const brief = (n: number): CartCheckBrief => ({
+  task: "cart_check",
+  verdict: "fits",
+  pot: { name: "Meals", left: "₹700", safe_per_day_till_month_end: "₹70", runs_out_on: null, days_short_of_month_end: 0, lasts_the_month: true },
+  cart: { restaurant: "Campus Pizza Lab", all_in: "₹400", items: [{ name: "Large Farmhouse Pizza", qty: n, price: "₹341" }], coupon_already_applied: null },
+  days_left_after_today: 9,
+  if_ordered_as_is: { pot_left_after: "₹300", over_pot_by: null, runs_out_on: null, keeps_on_track: false },
+  best_move: null,
+  other_moves: [],
+  if_best_move_taken: null,
 });
 
 describe("copilot source label", () => {
@@ -37,7 +43,7 @@ describe("copilot source label", () => {
 
   it("uses Claude's words when a key is set and every ₹ checks out", async () => {
     vi.stubEnv("ANTHROPIC_API_KEY", "test-key");
-    reply.text = "Meals runs out 29 Dec at this pace. Keep it under ₹70 a day.";
+    reply.text = "₹400 all-in leaves ₹300 for 9 days.";
     const { copilotMessage } = await import("./copilot");
     const r = await copilotMessage(brief(1));
     expect(r).toMatchObject({ source: "llm", text: reply.text });

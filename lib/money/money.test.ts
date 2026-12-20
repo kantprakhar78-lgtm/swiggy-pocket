@@ -3,8 +3,8 @@ import { addDays, daysInMonth, monthEnd, todayIST } from "./dates";
 import { forecastAmounts, forecastPot, summarise } from "./forecast";
 import { formatINR, rupees } from "./format";
 import { bestCoupon, checkCart, couponSavings, findInstamartAlternatives, findSwaps, verdictFor } from "./cartCheck";
-import { onTrackStreak } from "./streaks";
-import { wrappedStats } from "./wrapped";
+import { recapStats } from "./recap";
+import { budgetStreak } from "./streaks";
 import { instamartQueryFor, meaningfulTokens } from "./text";
 import type { FoodCart, LedgerEntry, MenuItem, Pot } from "./types";
 
@@ -193,35 +193,36 @@ describe("cart check: end to end", () => {
   });
 });
 
-describe("streaks and wrapped", () => {
+describe("budget streak and recap", () => {
   const pots = [meals, treat, { id: "instamart" as const, label: "Instamart", monthlyLimit: 1500 }];
-  // 7000 / 31 = 225.81 per day budget line
 
-  it("counts on-track days ending today; today waits for an order", () => {
-    // Floor for Meals (4000 limit): 0.5 * 4000/31 per day left. Day 1: 1935.48 -> 2000 left is fine.
+  it("counts whole Monday-Sunday weeks within every pot, never orders", () => {
+    // December 2026: whole weeks 7-13, 14-20, 21-27. Meals pace on Sun 13 Dec: 4000 x 13/31 = 1677.42.
     const ledger = [
-      entry("2026-12-01", "meals", 2000), // 2000 left >= 1935.48: on track
-      entry("2026-12-02", "meals", 200), // 1800 left < 1870.97: off track
-      entry("2026-12-03", "treat", 50), // Meals 1800 >= 1806.45? no: still off
+      entry("2026-12-08", "meals", 1500), // within pace on the 13th
+      entry("2026-12-15", "meals", 900), // 2400 by the 20th <= 4000 x 20/31 = 2580.65: within
+      entry("2026-12-16", "treat", 1000), // Treat 1000 by the 20th > 1500 x 20/31 = 967.74: off budget
     ];
-    const s = onTrackStreak(pots, ledger, "2026-12-06");
-    // day 4: 1800 >= 1741.94 on; 5 on; 6 has no order yet -> pending, not counted
-    expect(s.days.map((d) => d.onTrack)).toEqual([true, false, false, true, true, true]);
-    expect(s.days.at(-1)?.pending).toBe(true);
-    expect(s.current).toBe(2);
-    expect(s.longest).toBe(2);
+    const s = budgetStreak(pots, ledger, "2026-12-22");
+    expect(s.weeks.map((w) => [w.start, w.onBudget])).toEqual([
+      ["2026-12-07", true],
+      ["2026-12-14", false],
+    ]);
+    expect(s.weeksOnBudget).toBe(1);
+    expect(s.wholeWeeksInMonth).toBe(3);
+    expect(s.thisWeek?.start).toBe("2026-12-21");
   });
 
-  it("adds up savings by kind", () => {
+  it("adds up savings by kind; the breakdown sums to the total", () => {
     const ledger = [
       entry("2026-12-03", "meals", 250, { savings: { swap: 80, coupon: 50 } }),
-      entry("2026-12-04", "treat", 120, { savings: { instamart: 100 }, source: "swiggy-food-order" }),
+      entry("2026-12-04", "treat", 120, { savings: { instamart: 100, drop: 31 }, source: "swiggy-food-order" }),
     ];
-    const w = wrappedStats(pots, ledger, "2026-12-10");
-    expect(w.totalSaved).toBe(230);
-    expect(w.movesCount).toEqual({ swap: 1, coupon: 1, instamart: 1, "hostel-split": 0 });
+    const w = recapStats(pots, ledger, "2026-12-10", "2026-12-10");
+    expect(w.totalSaved).toBe(261);
+    expect(w.movesCount).toEqual({ swap: 1, coupon: 1, instamart: 1, drop: 1 });
     expect(w.liveOrdersCount).toBe(1);
-    expect(w.savedPercent).toBe(38); // 230 / (370 + 230)
+    expect(w.complete).toBe(false);
     expect(w.includesSampleHistory).toBe(true);
   });
 });

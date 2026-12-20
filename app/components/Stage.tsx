@@ -230,8 +230,8 @@ const TABS: Array<{ id: Tab; label: string; icon: ReactNode }> = [
     ),
   },
   { id: "food", label: "Food", icon: <path d="M6 3v8a2 2 0 0 0 2 2v8M10 3v6M6 7h4M17 3c-1.7 0-3 2-3 5s1.3 4 3 4v9" /> },
-  { id: "hostel", label: "Hostel", icon: <path d="M3 21V9l9-5 9 5v12M9 21v-6h6v6M3 21h18" /> },
-  { id: "wrapped", label: "Wrapped", icon: <path d="M12 3l2.6 5.6L20 9.3l-4 4.1.9 5.6L12 16.4 7.1 19l.9-5.6-4-4.1 5.4-.7L12 3Z" /> },
+  { id: "hostel", label: "Drops", icon: <path d="M3 21V9l9-5 9 5v12M9 21v-6h6v6M3 21h18" /> },
+  { id: "wrapped", label: "Recap", icon: <path d="M12 3l2.6 5.6L20 9.3l-4 4.1.9 5.6L12 16.4 7.1 19l.9-5.6-4-4.1 5.4-.7L12 3Z" /> },
 ];
 
 function TabBar() {
@@ -273,9 +273,19 @@ function LeftPanel({ demo, blur, setBlur }: { demo: boolean; blur: boolean; setB
           </div>
         </div>
         <p className="mt-3 text-[13.5px] leading-relaxed text-ink-soft">
-          An AI copilot inside Swiggy for hostel students: budget pots that say when the money runs out, a cart check before you pay, and
-          hostel-scale ordering. Built on Swiggy&apos;s Food and Instamart MCP servers.
+          An AI copilot inside Swiggy for hostel students, built on Swiggy&apos;s Food and Instamart MCP servers. Three features:
         </p>
+        <ol className="mt-2 space-y-1 text-[13.5px] leading-snug text-ink-soft">
+          <li>
+            <b className="text-ink">1. Budget pots</b>: set up once a month, then no tracking
+          </li>
+          <li>
+            <b className="text-ink">2. AI smart cart</b>: the all-in price and the best move, plus a One-Stop Cart
+          </li>
+          <li>
+            <b className="text-ink">3. Hostel Drops</b>: gate drops whose fee falls as they fill, group orders and the Hostel Run
+          </li>
+        </ol>
       </div>
 
       <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-line">
@@ -285,12 +295,12 @@ function LeftPanel({ demo, blur, setBlur }: { demo: boolean; blur: boolean; setB
           { server: "instamart", connected: false, needsAuth: false, url: "", env: "production" as const },
         ]).map((s) => (
           <div key={s.server} className="flex items-center justify-between py-1 text-[13px]">
-            <span className="font-semibold">{s.server === "food" ? "Food · /food" : "Instamart · /im"}</span>
-            <span className={`flex items-center gap-1.5 ${s.connected ? "text-emerald-700" : "text-mute"}`}>
-              <span className={`h-2 w-2 rounded-full ${s.connected ? "bg-emerald-500" : servers ? "bg-zinc-300" : "bg-zinc-200 animate-pulse"}`} />
+            <span className="font-semibold">{s.server === "food" ? "Food" : "Instamart"}</span>
+            <span className={`flex items-center gap-1.5 ${s.connected ? (s.env === "production" ? "text-[#4a8f33]" : "text-ink-soft") : "text-mute"}`}>
+              <span className={`h-2 w-2 rounded-full ${s.connected ? (s.env === "production" ? "bg-[#60B246]" : "bg-zinc-400") : servers ? "bg-zinc-300" : "bg-zinc-200 animate-pulse"}`} />
               {servers
                 ? s.connected
-                  ? `${s.toolCount} tools${s.env !== "production" ? ` (${s.env === "demo" ? "test double" : s.env})` : ""}`
+                  ? `connected (${s.env === "production" ? "live" : s.env === "demo" ? "demo test double" : s.env}) · ${s.toolCount} tools`
                   : s.needsAuth
                     ? "not signed in"
                     : "offline"
@@ -305,7 +315,7 @@ function LeftPanel({ demo, blur, setBlur }: { demo: boolean; blur: boolean; setB
           <div className="mt-2 space-y-2 text-[11.5px] leading-snug text-ink-soft">
             <p>
               This hosted copy answers Swiggy&apos;s tool names (search_restaurants, update_food_cart, place_food_order…) from a test
-              double with invented data. Sign-in is off and orders are pretend.
+              double with invented data. Sign-in is off and orders stop at &quot;ready to place&quot;.
             </p>
             <p>
               Run it locally to connect the real Food and Instamart MCP servers: OAuth 2.1 + PKCE with your Swiggy phone number.
@@ -364,7 +374,7 @@ function LeftPanel({ demo, blur, setBlur }: { demo: boolean; blur: boolean; setB
             <Tag kind="sim" /> <span>prototype-only: Swiggy has no API for it yet</span>
           </li>
           <li className="flex items-start gap-2">
-            <Tag kind="sample" /> <span>seeded history for the first days of the month</span>
+            <Tag kind="sample" /> <span>seeded history: November and 1–21 December</span>
           </li>
         </ul>
       </div>
@@ -428,7 +438,7 @@ function UrlNotice() {
   if (!msg) return null;
   return (
     <div
-      className={`pop fixed left-1/2 top-4 z-50 -translate-x-1/2 rounded-xl px-4 py-2.5 text-[13px] font-semibold shadow-lg ${msg.ok ? "bg-emerald-600 text-white" : "bg-red-600 text-white"}`}
+      className={`pop fixed left-1/2 top-4 z-50 -translate-x-1/2 rounded-xl px-4 py-2.5 text-[13px] font-semibold shadow-lg ${msg.ok ? "bg-[#60B246] text-white" : "bg-red-600 text-white"}`}
     >
       {msg.text}
     </div>

@@ -1,9 +1,9 @@
 import "server-only";
 import { todayIST, monthKey } from "@/lib/money/dates";
-import type { LedgerEntry, Pot, PotId } from "@/lib/money/types";
+import type { LedgerEntry, MonthSetup, Pot, PotId } from "@/lib/money/types";
 import { isDemo, visitor } from "@/lib/demo/visitor";
 import { readJson, writeJson } from "@/lib/swiggy/store";
-import { DEFAULT_POTS, sampleLedger } from "./seed";
+import { DEFAULT_POTS, DEFAULT_SETUP, sampleLedger } from "./seed";
 
 export interface HostelRunItem {
   productId: string;
@@ -15,8 +15,10 @@ export interface HostelRunItem {
 }
 
 export interface PocketState {
-  version: 2;
+  version: 3;
   month: string; // YYYY-MM the sample history was generated for
+  /** "Set up your month". Missing = no budget yet: the app asks for one first. */
+  setup?: MonthSetup;
   pots: Pot[];
   ledger: LedgerEntry[];
   hostelRun: { items: HostelRunItem[] };
@@ -25,12 +27,12 @@ export interface PocketState {
 const FILE = "pocket.json";
 
 /**
- * The demo day. Pocket runs on a fixed date so every forecast, streak and
- * Wrapped figure is the same in every take of the video: 22 December 2026.
+ * The demo day and time. Pocket never reads the real clock unless asked to,
+ * so every forecast, drop and Recap figure is the same in every take of the
+ * video: 22 December 2026, 8:00 pm IST (the 8:30 pm dinner drop is open).
  */
 export const DEMO_DAY = "2026-12-22";
-/** The demo time of day (IST): before the 10 pm late-night rule kicks in. */
-export const DEMO_TIME = "21:12";
+export const DEMO_TIME = "20:00";
 
 const realClock = () => process.env.POCKET_CLOCK === "real";
 
@@ -54,8 +56,9 @@ export function hourIST(ms = nowMs()): number {
 
 export function freshState(day = today()): PocketState {
   return {
-    version: 2,
+    version: 3,
     month: monthKey(day),
+    setup: { ...DEFAULT_SETUP },
     pots: DEFAULT_POTS.map((p) => ({ ...p })),
     ledger: sampleLedger(day),
     hostelRun: { items: [] },
@@ -70,8 +73,8 @@ async function readState(): Promise<PocketState | undefined> {
 export async function loadState(): Promise<PocketState> {
   const s = await readState();
   // New month: start over with fresh sample history but keep the user's limits.
-  if (!s || s.version !== 2) return saveState(freshState());
-  if (s.month !== monthKey(today())) return saveState({ ...freshState(), pots: s.pots });
+  if (!s || s.version !== 3) return saveState(freshState());
+  if (s.month !== monthKey(today())) return saveState({ ...freshState(), setup: s.setup, pots: s.pots });
   return s;
 }
 

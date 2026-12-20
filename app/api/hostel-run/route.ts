@@ -1,19 +1,19 @@
 import { connection } from "next/server";
 import { instamartAddressId, PocketError } from "@/lib/pocket/flows";
-import { hostelRunJoiners, HOSTEL_RUN_TIME, nextHostelRun } from "@/lib/pocket/hostel";
+import { compareRunFees, hostelRunJoiners, nextHostelRun } from "@/lib/pocket/hostel";
 import { body, json } from "@/lib/pocket/http";
-import { loadState, today, updateState, type HostelRunItem } from "@/lib/pocket/state";
+import { loadState, nowMs, today, updateState, type HostelRunItem } from "@/lib/pocket/state";
 import { INSTAMART_MIN_ORDER, setInstamartCart, type InstamartRef } from "@/lib/swiggy/instamart";
 
 async function view() {
   const st = await loadState();
-  const next = nextHostelRun(today());
+  const next = nextHostelRun(today(), nowMs());
   const total = st.hostelRun.items.reduce((s, i) => s + i.price * i.quantity, 0);
   return {
     items: st.hostelRun.items,
     total: Math.round(total * 100) / 100,
     minOrder: INSTAMART_MIN_ORDER,
-    next: { ...next, time: HOSTEL_RUN_TIME, joiners: hostelRunJoiners(next.date) },
+    next: { ...next, joiners: hostelRunJoiners(next.date), schedule: "Tuesday 7:30 pm and Friday 7:30 pm" },
   };
 }
 
@@ -31,7 +31,8 @@ type Body = {
 };
 
 // POST /api/hostel-run {action: "add" | "qty" | "sync"}.
-// "sync" writes the list into your real Instamart cart (update_cart).
+// "sync" writes the list into your real Instamart cart (update_cart) and compares
+// its fees alone vs shared on the Hostel Run.
 export async function POST(request: Request) {
   const b = await body<Body>(request);
   return json(async () => {
@@ -64,7 +65,10 @@ export async function POST(request: Request) {
         await instamartAddressId(),
         st.hostelRun.items.map((i) => ({ ...(i.addRef as InstamartRef), quantity: i.quantity })),
       );
-      return { ...(await view()), instamartCart: cart };
+      const v = await view();
+      // Real fees from the Instamart cart; the split across the run is Pocket's maths
+      // (you + the simulated hostelmates on this run).
+      return { ...v, instamartCart: cart, fees: compareRunFees(cart.billLines, v.next.joiners + 1) };
     }
     throw new PocketError("Unknown action");
   });
