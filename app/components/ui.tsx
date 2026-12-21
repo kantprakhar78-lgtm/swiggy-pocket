@@ -13,7 +13,7 @@ export function useDemo(): boolean {
 
 /**
  * Provenance labels. Every number or item on screen carries one:
- * LIVE (a real Swiggy MCP tool call), POCKET ENGINE (deterministic maths),
+ * LIVE (a real Swiggy MCP tool call), DROP ENGINE (deterministic maths),
  * SIMULATED (prototype-only), SAMPLE (seeded history), CLAUDE (words only).
  */
 export function Tag({
@@ -57,14 +57,14 @@ export function Tag({
     );
   if (kind === "sample")
     return (
-      <span className={`${base} bg-amber-50 text-amber-700 ring-1 ring-amber-500/30`} title="Seeded sample history so the month has something to show">
+      <span className={`${base} bg-amber-50 text-amber-700 ring-1 ring-amber-500/30`} title="Seeded sample history (counts only, no names)">
         Sample data
       </span>
     );
   if (kind === "engine")
     return (
-      <span className={`${base} bg-[#282C3F]/[0.06] text-[#282C3F] ring-1 ring-[#282C3F]/15`} title="Computed by Pocket's deterministic TypeScript engine, not by the LLM">
-        Pocket engine
+      <span className={`${base} bg-[#282C3F]/[0.06] text-[#282C3F] ring-1 ring-[#282C3F]/15`} title="Computed by the Drop engine (deterministic TypeScript), not by the LLM">
+        Drop engine
       </span>
     );
   if (kind === "claude")
@@ -99,14 +99,20 @@ export function PoweredBy({ brand, compact = false }: { brand: "swiggy" | "insta
   );
 }
 
-export function Bar({ value, color, marker }: { value: number; color: string; marker?: number }) {
-  const pct = Math.max(0, Math.min(100, value * 100));
+/**
+ * App messages: a light-orange chat bubble, as in the deck. `label` is the
+ * provenance tag (✦ Claude, Template, Drop engine, Simulated).
+ */
+export function Bubble({ children, label, className = "" }: { children: ReactNode; label?: ReactNode; className?: string }) {
   return (
-    <div className="relative h-2 w-full rounded-full bg-zinc-200/80">
-      <div className="h-2 rounded-full transition-all duration-500" style={{ width: `${pct}%`, background: color }} />
-      {marker !== undefined && (
-        <div className="absolute -top-1 h-4 w-[2px] rounded bg-ink/60" style={{ left: `${Math.max(0, Math.min(100, marker * 100))}%` }} title="Where you should be today" />
-      )}
+    <div className={`flex items-end gap-2 ${className}`}>
+      <div className="mb-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-swiggy text-[11px] font-black text-white" aria-hidden>
+        HD
+      </div>
+      <div className="min-w-0 flex-1 rounded-[20px] rounded-bl-md bg-bubble px-4 py-3 text-[15.5px] font-semibold leading-snug text-ink">
+        {children}
+        {label && <div className="mt-2 flex flex-wrap gap-1.5">{label}</div>}
+      </div>
     </div>
   );
 }
@@ -210,10 +216,3 @@ export function VegMark({ veg }: { veg?: boolean }) {
     </span>
   );
 }
-
-export const POT_COLOR: Record<string, string> = {
-  meals: "var(--color-meals)",
-  treat: "var(--color-treat)",
-  instamart: "var(--color-instamart)",
-  all: "var(--color-ink)",
-};

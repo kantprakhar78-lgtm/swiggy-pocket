@@ -64,7 +64,7 @@ export class SwiggyOAuthProvider implements OAuthClientProvider {
 
   get clientMetadata(): OAuthClientMetadata {
     return {
-      client_name: process.env.SWIGGY_CLIENT_NAME || "Swiggy Pocket (prototype)",
+      client_name: process.env.SWIGGY_CLIENT_NAME || "Swiggy Hostel Drop (prototype)",
       redirect_uris: [this.redirectUrl],
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],

@@ -47,7 +47,7 @@ export function withKey(x: unknown, key: string): Obj | undefined {
 
 // ---------------------------------------------------------------------------
 // Coupon terms. fetch_food_coupons returns text only (title, subtitle,
-// description); Pocket reads the published terms deterministically to estimate
+// description); the drop engine reads the published terms deterministically to estimate
 // the most a coupon can save. The real discount comes from apply_food_coupon.
 // ---------------------------------------------------------------------------
 

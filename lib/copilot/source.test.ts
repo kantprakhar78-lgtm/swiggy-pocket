@@ -24,26 +24,23 @@ vi.mock("@anthropic-ai/sdk", () => {
 
 const brief = (n: number): CartCheckBrief => ({
   task: "cart_check",
-  verdict: "fits",
-  pot: { name: "Meals", left: "₹700", safe_per_day_till_month_end: "₹70", runs_out_on: null, days_short_of_month_end: 0, lasts_the_month: true },
   cart: { restaurant: "Campus Pizza Lab", all_in: "₹400", items: [{ name: "Large Farmhouse Pizza", qty: n, price: "₹341" }], coupon_already_applied: null },
-  days_left_after_today: 9,
-  if_ordered_as_is: { pot_left_after: "₹300", over_pot_by: null, runs_out_on: null, keeps_on_track: false },
   best_move: null,
-  other_moves: [],
   if_best_move_taken: null,
+  next_drop: { drop_time: "8:30 pm", closes: "8:15 pm", orders_with_you: 14, riders: 4, fee_each: "₹8", delivery_fee: "₹39", saves: "₹31", gang: null },
+  other_moves: [],
 });
 
 describe("copilot source label", () => {
   beforeEach(() => {
     logged.length = 0;
-    vi.stubEnv("POCKET_COPILOT", "");
+    vi.stubEnv("DROP_COPILOT", "");
   });
   afterEach(() => vi.unstubAllEnvs());
 
   it("uses Claude's words when a key is set and every ₹ checks out", async () => {
     vi.stubEnv("ANTHROPIC_API_KEY", "test-key");
-    reply.text = "₹400 all-in leaves ₹300 for 9 days.";
+    reply.text = "₹400 all-in, and the 8:30 pm drop saves ₹31 on delivery.";
     const { copilotMessage } = await import("./copilot");
     const r = await copilotMessage(brief(1));
     expect(r).toMatchObject({ source: "llm", text: reply.text });

@@ -3,12 +3,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "./api";
 import { CallLog } from "./CallLog";
+import { AppProvider, useApp, type Tab } from "./AppContext";
+import { DropsScreen } from "./DropsScreen";
 import { FoodScreen } from "./FoodScreen";
-import { HomeScreen } from "./HomeScreen";
-import { HostelScreen } from "./HostelScreen";
-import { PocketProvider, usePocket, type Tab } from "./PocketContext";
+import { GangScreen } from "./GangScreen";
+import { RunScreen } from "./RunScreen";
 import { Button, EnvContext, Tag, type SwiggyEnv } from "./ui";
-import { WrappedScreen } from "./WrappedScreen";
 
 const PHONE_W = 410;
 const PHONE_H = 864;
@@ -16,16 +16,16 @@ const CODE_URL = "https://github.com/kantprakhar78-lgtm/swiggy-pocket";
 
 export function Stage({ demo = false }: { demo?: boolean }) {
   return (
-    <PocketProvider>
+    <AppProvider>
       <StageInner demo={demo} />
-    </PocketProvider>
+    </AppProvider>
   );
 }
 
-const PANELS_KEY = "pocket:panels";
+const PANELS_KEY = "hostelDrop:panels";
 
 function StageInner({ demo }: { demo: boolean }) {
-  const { servers } = usePocket();
+  const { servers } = useApp();
   const [blur, setBlur] = useState(false);
   const banner = useRef<HTMLDivElement>(null);
   const [bannerH, setBannerH] = useState(0);
@@ -73,7 +73,7 @@ function StageInner({ demo }: { demo: boolean }) {
         {!fit?.bare && !panels && <PanelsToggle onOpen={togglePanels} top={bannerH + 14} />}
         {!demo && !panels && !fit?.bare && (
           <p className="fixed bottom-3 left-4 hidden text-[11px] text-mute lg:block">
-            Swiggy Pocket · student prototype for Food for Thought 2.0, not an official Swiggy app
+            Swiggy Hostel Drop · student prototype for Food for Thought 2.0, not an official Swiggy app
           </p>
         )}
         <UrlNotice />
@@ -160,14 +160,14 @@ function useFit(reserved: number, panels: boolean): Fit | null {
 }
 
 function Phone({ fit, reserved }: { fit: Fit; reserved: number }) {
-  const { tab } = usePocket();
+  const { tab } = useApp();
   const screen = (
     <>
       <div id="phone-scroll" className="phone-scroll relative flex-1 overflow-y-auto">
-        {tab === "home" && <HomeScreen />}
+        {tab === "drops" && <DropsScreen />}
         {tab === "food" && <FoodScreen />}
-        {tab === "hostel" && <HostelScreen />}
-        {tab === "wrapped" && <WrappedScreen />}
+        {tab === "gang" && <GangScreen />}
+        {tab === "run" && <RunScreen />}
       </div>
       <TabBar />
       <div id="phone-overlay" />
@@ -199,7 +199,7 @@ function Phone({ fit, reserved }: { fit: Fit; reserved: number }) {
 
 function StatusBar() {
   // The app's own clock (fixed to the demo time), not the viewer's.
-  const time = usePocket().snapshot?.clock ?? "";
+  const time = useApp().snapshot?.clock ?? "";
   return (
     <div className="relative flex h-[50px] shrink-0 items-center justify-between bg-[#f7f5f2] px-8 pt-2 text-[15px] font-semibold">
       <span className="w-12">{time}</span>
@@ -222,22 +222,20 @@ function StatusBar() {
 }
 
 const TABS: Array<{ id: Tab; label: string; icon: ReactNode }> = [
-  {
-    id: "home",
-    label: "Pocket",
-    icon: (
-      <path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5v-9ZM15 12h5" />
-    ),
-  },
+  { id: "drops", label: "Drops", icon: <path d="M3 21V9l9-5 9 5v12M9 21v-6h6v6M3 21h18" /> },
   { id: "food", label: "Food", icon: <path d="M6 3v8a2 2 0 0 0 2 2v8M10 3v6M6 7h4M17 3c-1.7 0-3 2-3 5s1.3 4 3 4v9" /> },
-  { id: "hostel", label: "Drops", icon: <path d="M3 21V9l9-5 9 5v12M9 21v-6h6v6M3 21h18" /> },
-  { id: "wrapped", label: "Recap", icon: <path d="M12 3l2.6 5.6L20 9.3l-4 4.1.9 5.6L12 16.4 7.1 19l.9-5.6-4-4.1 5.4-.7L12 3Z" /> },
+  {
+    id: "gang",
+    label: "Gang",
+    icon: <path d="M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM17 11a2.5 2.5 0 1 0 0-5M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 14c2.8.3 5 2.8 5 6" />,
+  },
+  { id: "run", label: "Run", icon: <path d="M4 6h2l2.2 9.5a1.5 1.5 0 0 0 1.5 1.1h7.6a1.5 1.5 0 0 0 1.5-1.2L20 9H7M10 20.5h.01M17 20.5h.01" /> },
 ];
 
 function TabBar() {
-  const { tab, setTab } = usePocket();
+  const { tab, setTab } = useApp();
   return (
-    <nav className="flex h-[78px] shrink-0 items-start justify-around border-t border-line bg-white px-2 pt-2" aria-label="Pocket sections">
+    <nav className="flex h-[78px] shrink-0 items-start justify-around border-t border-line bg-white px-2 pt-2" aria-label="Hostel Drop sections">
       {TABS.map((t) => (
         <button
           key={t.id}
@@ -259,31 +257,31 @@ function TabBar() {
 }
 
 function LeftPanel({ demo, blur, setBlur }: { demo: boolean; blur: boolean; setBlur: (b: boolean) => void }) {
-  const { servers, refreshServers, setSnapshot, setCart, setRestaurant, bumpMoney } = usePocket();
+  const { servers, refreshServers, setSnapshot, setCart, setRestaurant, bumpDrops, setTab } = useApp();
   const [busy, setBusy] = useState(false);
   const anyConnected = servers?.some((s) => s.connected);
   return (
     <div className="space-y-5">
       <div>
         <div className="flex items-center gap-2">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-swiggy text-[20px] font-black text-white">P</div>
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-swiggy text-[18px] font-black text-white">HD</div>
           <div>
-            <div className="text-[22px] font-extrabold leading-tight">Swiggy Pocket</div>
-            <div className="text-[13px] font-semibold text-swiggy-dark">flex more, spend less</div>
+            <div className="text-[22px] font-extrabold leading-tight">Swiggy Hostel Drop</div>
+            <div className="text-[13px] font-semibold text-swiggy-dark">Order together, pay less.</div>
           </div>
         </div>
         <p className="mt-3 text-[13.5px] leading-relaxed text-ink-soft">
-          An AI copilot inside Swiggy for hostel students, built on Swiggy&apos;s Food and Instamart MCP servers. Three features:
+          Hostel students order together at set gate drops and pay less, built on Swiggy&apos;s Food and Instamart MCP servers. Three features:
         </p>
         <ol className="mt-2 space-y-1 text-[13.5px] leading-snug text-ink-soft">
           <li>
-            <b className="text-ink">1. Budget pots</b>: set up once a month, then no tracking
+            <b className="text-ink">1. Gate Drops</b>: set drop times at the hostel gate; the delivery fee falls as orders join
           </li>
           <li>
-            <b className="text-ink">2. AI smart cart</b>: the all-in price and the best move, plus a One-Stop Cart
+            <b className="text-ink">2. AI smart cart</b>: One-Stop Cart, the all-in price and the best move before you pay
           </li>
           <li>
-            <b className="text-ink">3. Hostel Drops</b>: gate drops whose fee falls as they fill, group orders and the Hostel Run
+            <b className="text-ink">3. Gang Pass</b>: 3+ of your gang in a drop get 10% off each, one group cart, split-pay
           </li>
         </ol>
       </div>
@@ -295,12 +293,12 @@ function LeftPanel({ demo, blur, setBlur }: { demo: boolean; blur: boolean; setB
           { server: "instamart", connected: false, needsAuth: false, url: "", env: "production" as const },
         ]).map((s) => (
           <div key={s.server} className="flex items-center justify-between py-1 text-[13px]">
-            <span className="font-semibold">{s.server === "food" ? "Food" : "Instamart"}</span>
+            <span className="font-semibold">{s.server === "food" ? "Food:" : "Instamart:"}</span>
             <span className={`flex items-center gap-1.5 ${s.connected ? (s.env === "production" ? "text-[#4a8f33]" : "text-ink-soft") : "text-mute"}`}>
               <span className={`h-2 w-2 rounded-full ${s.connected ? (s.env === "production" ? "bg-[#60B246]" : "bg-zinc-400") : servers ? "bg-zinc-300" : "bg-zinc-200 animate-pulse"}`} />
               {servers
                 ? s.connected
-                  ? `connected (${s.env === "production" ? "live" : s.env === "demo" ? "demo test double" : s.env}) · ${s.toolCount} tools`
+                  ? `connected (${s.env === "production" ? "live" : s.env === "demo" ? "demo test double" : s.env})`
                   : s.needsAuth
                     ? "not signed in"
                     : "offline"
@@ -365,7 +363,7 @@ function LeftPanel({ demo, blur, setBlur }: { demo: boolean; blur: boolean; setB
             </span>
           </li>
           <li className="flex items-start gap-2">
-            <Tag kind="engine" /> <span>deterministic TypeScript maths, never the LLM</span>
+            <Tag kind="engine" /> <span>Drop engine: deterministic TypeScript maths, never the LLM</span>
           </li>
           <li className="flex items-start gap-2">
             <Tag kind="claude" /> <span>wording only; every ₹ is checked against the engine&apos;s numbers</span>
@@ -374,7 +372,7 @@ function LeftPanel({ demo, blur, setBlur }: { demo: boolean; blur: boolean; setB
             <Tag kind="sim" /> <span>prototype-only: Swiggy has no API for it yet</span>
           </li>
           <li className="flex items-start gap-2">
-            <Tag kind="sample" /> <span>seeded history: November and 1–21 December</span>
+            <Tag kind="sample" /> <span>seeded hostel history: ~60 students&apos; orders (counts only) and your gang&apos;s December</span>
           </li>
         </ul>
       </div>
@@ -383,7 +381,7 @@ function LeftPanel({ demo, blur, setBlur }: { demo: boolean; blur: boolean; setB
         <div className="mb-2 text-[12px] font-bold uppercase tracking-wide text-mute">{demo ? "Your copy" : "Recording"}</div>
         {demo ? (
           <p className="text-[11.5px] leading-snug text-ink-soft">
-            Your pots, carts and orders are kept in this browser only, so other visitors never see them.
+            Your drops, gang, carts and orders are kept in this browser only, so other visitors never see them.
           </p>
         ) : (
           <label className="flex cursor-pointer items-center justify-between text-[13px] font-semibold">
@@ -398,14 +396,17 @@ function LeftPanel({ demo, blur, setBlur }: { demo: boolean; blur: boolean; setB
           onClick={async () => {
             setBusy(true);
             try {
-              setSnapshot(await api("/api/pocket/reset", { method: "POST" }));
-              bumpMoney();
+              setSnapshot(await api("/api/app/reset", { method: "POST" }));
+              setCart(null);
+              setRestaurant(null);
+              setTab("drops");
+              bumpDrops();
             } finally {
               setBusy(false);
             }
           }}
         >
-          Reset to the sample month
+          Reset to Sat 19 Dec, 7:45 pm
         </Button>
       </div>
       <p className="text-[11px] leading-snug text-mute">
@@ -416,7 +417,7 @@ function LeftPanel({ demo, blur, setBlur }: { demo: boolean; blur: boolean; setB
 }
 
 function UrlNotice() {
-  const { refreshServers } = usePocket();
+  const { refreshServers } = useApp();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => {
     const p = new URLSearchParams(window.location.search);

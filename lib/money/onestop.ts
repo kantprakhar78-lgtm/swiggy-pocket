@@ -11,13 +11,13 @@ import type { Coupon, MenuItem, Restaurant } from "./types";
 // Parsing and matching
 // ---------------------------------------------------------------------------
 
-/** "pizza + butter paneer, cold coffee under ₹500" -> cravings and budget. */
-export function parseCravings(text: string): { cravings: string[]; budget: number | null } {
-  let budget: number | null = null;
-  const m = text.match(/(?:under|below|within|max|budget)\s*(?:of\s*)?(?:₹|rs\.?|inr)?\s*([\d,]+)/i);
+/** "pizza + butter paneer, cold coffee under ₹500" -> cravings and maxTotal. */
+export function parseCravings(text: string): { cravings: string[]; maxTotal: number | null } {
+  let maxTotal: number | null = null;
+  const m = text.match(/(?:under|below|within|max)\s*(?:of\s*)?(?:₹|rs\.?|inr)?\s*([\d,]+)/i);
   let rest = text;
   if (m) {
-    budget = Number(m[1].replace(/,/g, "")) || null;
+    maxTotal = Number(m[1].replace(/,/g, "")) || null;
     rest = text.replace(m[0], " ");
   }
   const cravings = rest
@@ -25,7 +25,7 @@ export function parseCravings(text: string): { cravings: string[]; budget: numbe
     .map((s) => s.trim().toLowerCase().replace(/\s+/g, " "))
     .filter((s) => /[a-z]/.test(s))
     .slice(0, 6);
-  return { cravings: Array.from(new Set(cravings)), budget };
+  return { cravings: Array.from(new Set(cravings)), maxTotal };
 }
 
 const SKIP = new Set(["a", "an", "the", "of", "and", "with", "&", "some", "one", "1"]);
@@ -89,7 +89,7 @@ export interface SeparateLine extends PickedDish {
 
 export interface OneStopResult {
   cravings: string[];
-  budget: number | null;
+  maxTotal: number | null;
   feesEach: number;
   /** Restaurants whose menus have every craving, cheapest all-in first. */
   options: StopOption[];
@@ -99,13 +99,13 @@ export interface OneStopResult {
   /** Each craving from its top search result, one order each. */
   separate: { lines: SeparateLine[]; allIn: number; deliveries: number } | null;
   saves: number | null;
-  overBudget: boolean;
+  overLimit: boolean;
   missing: string[];
 }
 
 export interface OneStopInput {
   cravings: string[];
-  budget?: number | null;
+  maxTotal?: number | null;
   /** search_restaurants results per craving, in Swiggy's order. */
   searches: Record<string, Restaurant[]>;
   /** get_restaurant_menu items per restaurant id. */
@@ -148,7 +148,7 @@ export function separateOrders(cravings: string[], searches: Record<string, Rest
 
 export function oneStop(input: OneStopInput): OneStopResult {
   const { cravings, searches, menus, feesEach } = input;
-  const budget = input.budget ?? null;
+  const maxTotal = input.maxTotal ?? null;
   const restaurants = new Map<string, Restaurant>();
   for (const c of cravings) for (const r of searches[c] ?? []) if (!restaurants.has(r.id)) restaurants.set(r.id, r);
 
@@ -187,14 +187,14 @@ export function oneStop(input: OneStopInput): OneStopResult {
   const total = best?.allIn ?? pair?.allIn ?? null;
   return {
     cravings,
-    budget,
+    maxTotal,
     feesEach,
     options: options.slice(0, 3),
     best,
     pair,
     separate,
     saves: total !== null && separate ? rupees(separate.allIn - total) : null,
-    overBudget: budget !== null && total !== null && total > budget,
+    overLimit: maxTotal !== null && total !== null && total > maxTotal,
     missing,
   };
 }
@@ -293,17 +293,18 @@ export function splitShares(
   itemsAfterCoupon: number,
   fees: number,
 ): Share[] {
-  const totalPaise = Math.round((itemsAfterCoupon + fees) * 100);
+  // Whole rupees, the way people pay each other; the last share absorbs the rounding so the shares add up exactly.
+  const totalRs = Math.round(itemsAfterCoupon + fees);
   const listTotal = orders.reduce((s, o) => s + o.listPrice, 0);
-  const feePaise = Math.floor(Math.round(fees * 100) / orders.length);
+  const feeRs = Math.floor(Math.round(fees) / orders.length);
   let used = 0;
   return orders.map((o, i) => {
     const last = i === orders.length - 1;
-    const itemPaise = Math.round((itemsAfterCoupon * 100 * o.listPrice) / listTotal);
-    const total = last ? totalPaise - used : itemPaise + feePaise;
+    const itemRs = Math.round((itemsAfterCoupon * o.listPrice) / listTotal);
+    const total = last ? totalRs - used : itemRs + feeRs;
     used += total;
-    const feesShare = last ? Math.round(fees * 100) - feePaise * (orders.length - 1) : feePaise;
-    return { person: o.person, dishes: [o.dish], items: (total - feesShare) / 100, fees: feesShare / 100, total: total / 100 };
+    const feesShare = last ? Math.round(fees) - feeRs * (orders.length - 1) : feeRs;
+    return { person: o.person, dishes: [o.dish], items: total - feesShare, fees: feesShare, total };
   });
 }
 

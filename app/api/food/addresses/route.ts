@@ -1,6 +1,6 @@
 import { connection, type NextRequest } from "next/server";
-import { foodAddresses, selectFoodAddress } from "@/lib/pocket/flows";
-import { body, json } from "@/lib/pocket/http";
+import { foodAddresses, selectFoodAddress } from "@/lib/drop/flows";
+import { body, json } from "@/lib/drop/http";
 
 // GET /api/food/addresses -> Food get_addresses (cached), with the selected one.
 export async function GET(request: NextRequest) {

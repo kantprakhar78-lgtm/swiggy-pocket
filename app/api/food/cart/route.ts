@@ -1,6 +1,6 @@
 import { connection } from "next/server";
-import { currentCart, setCart } from "@/lib/pocket/flows";
-import { body, json } from "@/lib/pocket/http";
+import { currentCart, setCart } from "@/lib/drop/flows";
+import { body, json } from "@/lib/drop/http";
 import { FOOD_ORDER_CAP } from "@/lib/swiggy/food";
 
 // GET /api/food/cart -> Food get_food_cart.

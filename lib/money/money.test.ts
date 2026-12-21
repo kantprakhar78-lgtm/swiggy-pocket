@@ -1,20 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { addDays, daysInMonth, monthEnd, todayIST } from "./dates";
-import { forecastAmounts, forecastPot, summarise } from "./forecast";
 import { formatINR, rupees } from "./format";
-import { bestCoupon, checkCart, couponSavings, findInstamartAlternatives, findSwaps, verdictFor } from "./cartCheck";
-import { recapStats } from "./recap";
-import { budgetStreak } from "./streaks";
+import { bestCoupon, checkCart, couponSavings, findInstamartAlternatives, findSwaps } from "./cartCheck";
 import { instamartQueryFor, meaningfulTokens } from "./text";
-import type { FoodCart, LedgerEntry, MenuItem, Pot } from "./types";
+import type { FoodCart, MenuItem } from "./types";
 
-const treat: Pot = { id: "treat", label: "Treat", monthlyLimit: 1500 };
-const meals: Pot = { id: "meals", label: "Meals", monthlyLimit: 4000 };
 const src = { server: "food" as const, tool: "test_tool" };
-
-function entry(date: string, pot: LedgerEntry["pot"], amount: number, extra: Partial<LedgerEntry> = {}): LedgerEntry {
-  return { id: `${date}-${pot}-${amount}`, date, pot, amount, label: "x", source: "sample", ...extra };
-}
 
 describe("dates", () => {
   it("computes IST day and month bounds", () => {
@@ -33,51 +24,6 @@ describe("format", () => {
     expect(formatINR(49.5)).toBe("₹49.50");
     expect(formatINR(150000)).toBe("₹1,50,000");
     expect(rupees(0.1 + 0.2)).toBe(0.3);
-  });
-});
-
-describe("forecast", () => {
-  it("projects the day a pot runs out at the current pace", () => {
-    // ₹1,140 of ₹1,500 spent by 19 Dec -> ₹60/day, ₹360 left -> 6 more days -> 25 Dec
-    const f = forecastAmounts("treat", "Treat", 1500, 1140, "2026-12-19");
-    expect(f.dailyBurn).toBe(60);
-    expect(f.remaining).toBe(360);
-    expect(f.runsOutOn).toBe("2026-12-25");
-    expect(f.daysShort).toBe(6);
-    expect(f.lastsWholeMonth).toBe(false);
-    expect(f.daysLeftInMonth).toBe(13);
-    expect(f.safeDailySpend).toBe(27.69);
-  });
-
-  it("says the pot lasts when the pace is slow enough", () => {
-    const f = forecastAmounts("meals", "Meals", 4000, 1900, "2026-12-19");
-    expect(f.runsOutOn).toBeNull();
-    expect(f.lastsWholeMonth).toBe(true);
-    expect(f.projectedMonthEnd).toBeGreaterThan(0);
-  });
-
-  it("handles an empty or overspent pot", () => {
-    expect(forecastAmounts("treat", "Treat", 1500, 0, "2026-12-19").lastsWholeMonth).toBe(true);
-    const over = forecastAmounts("treat", "Treat", 1500, 1600, "2026-12-19");
-    expect(over.runsOutOn).toBe("2026-12-19");
-    expect(over.safeDailySpend).toBe(0);
-  });
-
-  it("only counts this month's entries up to today", () => {
-    const ledger = [
-      entry("2026-11-30", "treat", 999),
-      entry("2026-12-02", "treat", 100),
-      entry("2026-12-20", "treat", 500),
-    ];
-    expect(forecastPot(treat, ledger, "2026-12-19").spent).toBe(100);
-    expect(forecastPot(treat, ledger, "2026-12-19", 50).spent).toBe(150);
-  });
-
-  it("summarises all pots", () => {
-    const s = summarise([meals, treat], [entry("2026-12-02", "treat", 100), entry("2026-12-03", "meals", 200)], "2026-12-19");
-    expect(s.total.limit).toBe(5500);
-    expect(s.total.spent).toBe(300);
-    expect(s.pots.map((p) => p.pot)).toEqual(["meals", "treat"]);
   });
 });
 
@@ -163,67 +109,22 @@ describe("cart check: instamart", () => {
 });
 
 describe("cart check: end to end", () => {
-  it("returns verdict, ranked suggestions and the pot after the best move", () => {
-    const ledger = [entry("2026-12-05", "treat", 600), entry("2026-12-12", "treat", 540)]; // 1140 spent
+  it("returns ranked suggestions and the all-in price after the best move", () => {
     const cart = cartOf([{ itemId: "m1", name: "Chicken Dum Biryani", quantity: 1, unitPrice: 329, lineTotal: 329, isVeg: false, category: "Biryani" }], 381);
     const r = checkCart({
-      today: "2026-12-19",
-      pot: treat,
-      ledger,
       cart,
       menu,
       coupons: [{ code: "TRYNEW", percentOff: 20, maxDiscount: 60 }],
       instamartMatches: {},
       sources: { menu: src, coupons: src, instamart: { server: "instamart", tool: "t" } },
     });
-    expect(r.verdict).toBe("over"); // 381 > 360 remaining
+    expect(r.cartTotal).toBe(381);
     expect(r.suggestions.map((s) => s.kind)).toEqual(["swap+coupon", "swap", "coupon"]);
     expect(r.best?.savings).toBe(145.8); // swap 100 + 20% of the cheaper cart's 229 (45.8, under the 60 cap)
-    expect(r.potAfterBest?.spent).toBe(1375.2); // 1140 + 381 - 145.8
+    expect(r.bestAllIn).toBe(235.2);
     expect(r.suggestions[1].savings).toBe(100);
     expect(r.suggestions[2].savings).toBe(60); // 20% of 329 capped at 60
-    expect(r.potAfter.spent).toBe(1521);
-  });
-
-  it("verdict thresholds", () => {
-    const f = forecastAmounts("meals", "Meals", 4000, 1900, "2026-12-19"); // 2100 left, ~161.5/day safe
-    expect(verdictFor(100, f)).toBe("fits");
-    expect(verdictFor(300, f)).toBe("tight");
-    expect(verdictFor(2500, f)).toBe("over");
-  });
-});
-
-describe("budget streak and recap", () => {
-  const pots = [meals, treat, { id: "instamart" as const, label: "Instamart", monthlyLimit: 1500 }];
-
-  it("counts whole Monday-Sunday weeks within every pot, never orders", () => {
-    // December 2026: whole weeks 7-13, 14-20, 21-27. Meals pace on Sun 13 Dec: 4000 x 13/31 = 1677.42.
-    const ledger = [
-      entry("2026-12-08", "meals", 1500), // within pace on the 13th
-      entry("2026-12-15", "meals", 900), // 2400 by the 20th <= 4000 x 20/31 = 2580.65: within
-      entry("2026-12-16", "treat", 1000), // Treat 1000 by the 20th > 1500 x 20/31 = 967.74: off budget
-    ];
-    const s = budgetStreak(pots, ledger, "2026-12-22");
-    expect(s.weeks.map((w) => [w.start, w.onBudget])).toEqual([
-      ["2026-12-07", true],
-      ["2026-12-14", false],
-    ]);
-    expect(s.weeksOnBudget).toBe(1);
-    expect(s.wholeWeeksInMonth).toBe(3);
-    expect(s.thisWeek?.start).toBe("2026-12-21");
-  });
-
-  it("adds up savings by kind; the breakdown sums to the total", () => {
-    const ledger = [
-      entry("2026-12-03", "meals", 250, { savings: { swap: 80, coupon: 50 } }),
-      entry("2026-12-04", "treat", 120, { savings: { instamart: 100, drop: 31 }, source: "swiggy-food-order" }),
-    ];
-    const w = recapStats(pots, ledger, "2026-12-10", "2026-12-10");
-    expect(w.totalSaved).toBe(261);
-    expect(w.movesCount).toEqual({ swap: 1, coupon: 1, instamart: 1, drop: 1 });
-    expect(w.liveOrdersCount).toBe(1);
-    expect(w.complete).toBe(false);
-    expect(w.includesSampleHistory).toBe(true);
+    expect(r.drop).toBeNull();
   });
 });
 

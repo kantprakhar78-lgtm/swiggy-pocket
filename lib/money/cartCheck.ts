@@ -1,9 +1,11 @@
-import { daysBetween, monthEnd } from "./dates";
-import { forecastPot, type PotForecast } from "./forecast";
+// "Check before you pay": the AI smart cart's engine. Pure functions over the
+// live cart, the restaurant's real menu, Swiggy coupons, Instamart search
+// results and the next gate drop. No network, no LLM: every number shown on
+// the check screen comes from here.
+
 import { rupees } from "./format";
 import { meaningfulTokens, sharedTokens } from "./text";
-import { keepsWeekOnBudget } from "./streaks";
-import type { Coupon, FoodCart, InstamartProduct, LedgerEntry, MenuItem, Pot } from "./types";
+import type { Coupon, FoodCart, InstamartProduct, MenuItem } from "./types";
 
 // Thresholds are product decisions, kept here so they are easy to defend.
 export const RULES = {
@@ -23,8 +25,6 @@ const HEALTHY_TAGS = ["lighter", "high protein"];
 export function healthyTag(m: { tags?: string[] }): string | undefined {
   return m.tags?.find((t) => HEALTHY_TAGS.includes(t.toLowerCase()));
 }
-
-export type Verdict = "fits" | "tight" | "over";
 
 export interface Provenance {
   server: "food" | "instamart";
@@ -80,7 +80,7 @@ export interface SwapCouponSuggestion extends SuggestionBase {
   coupon: CouponSuggestion;
 }
 
-/** Join the next Hostel Drop: the real delivery fee, shared (the drop itself is simulated). */
+/** Join the next gate drop: the real delivery fee, shared (the drop itself is simulated). */
 export interface DropSuggestion extends SuggestionBase {
   kind: "drop";
   dropId: string;
@@ -91,6 +91,10 @@ export interface DropSuggestion extends SuggestionBase {
   deliveryFee: number;
   feeEach: number;
   joined: number;
+  /** Riders the drop needs with your order in it (4 orders a rider). */
+  riders: number;
+  /** Gang Pass, when the student has a gang: how many of it are in this drop with you, and your 10% off. */
+  gang: { inDrop: number; discount: number } | null;
 }
 
 export type Suggestion = SwapSuggestion | CouponSuggestion | InstamartSuggestion | SwapCouponSuggestion | DropSuggestion;
@@ -100,14 +104,15 @@ export interface DropOffer {
   id: string;
   timeLabel: string;
   closesLabel: string;
+  /** Orders in the drop once yours is in. */
   joined: number;
   feeEach: number;
+  riders: number;
+  /** Gang members in this drop counting you, and the gang discount rate (0.1) when they reach the threshold. */
+  gang: { inDrop: number; rate: number } | null;
 }
 
 export interface CartCheckInput {
-  today: string;
-  pot: Pot;
-  ledger: LedgerEntry[];
   cart: FoodCart;
   menu: MenuItem[];
   coupons: Coupon[];
@@ -116,32 +121,20 @@ export interface CartCheckInput {
   /** Instamart results that could replace the whole cart (searched for snack/drink or late-night carts). */
   instamartCartMatches?: InstamartProduct[];
   sources: { menu: Provenance; coupons: Provenance; instamart: Provenance };
-  /** All pots, to judge whether the order keeps this week on budget. */
-  pots?: Pot[];
-  /** The next Hostel Drop, when the student has drops switched on. */
+  /** The next gate drop, when the student has drops switched on. */
   drop?: DropOffer | null;
 }
 
 export interface CartCheckResult {
-  verdict: Verdict;
+  /** The all-in price: items + delivery + platform + packaging + taxes - coupon (Swiggy's to-pay). */
   cartTotal: number;
-  potBefore: PotForecast;
-  potAfter: PotForecast;
+  /** Best moves first (cheaper swap, healthier swap, coupon, Instamart). The drop is separate. */
   suggestions: Suggestion[];
   best: Suggestion | null;
-  /** Pot after this order if the best suggestion (with known savings) is taken. */
-  potAfterBest: PotForecast | null;
-  /** Days in the month after today (what "leaves ₹X for N days" refers to). */
-  daysAfterToday: number;
-  /** Can this week still end on budget after this order? (null when pots weren't given) */
-  onTrackAsIs: boolean | null;
-  onTrackAfterBest: boolean | null;
-}
-
-export function verdictFor(cartTotal: number, pot: PotForecast): Verdict {
-  if (cartTotal > pot.remaining) return "over";
-  if (cartTotal > pot.safeDailySpend) return "tight";
-  return "fits";
+  /** All-in after the best move, when its saving is known. */
+  bestAllIn: number | null;
+  /** "₹31 cheaper if you join the 8:30 pm gate drop". */
+  drop: DropSuggestion | null;
 }
 
 function compareRank(a: number[], b: number[]): number {
@@ -158,7 +151,7 @@ export function findSwaps(cart: FoodCart, menu: MenuItem[], source: Provenance):
     let bestRank: [number, number, number] = [0, 0, 0];
     const candidates: Array<{ m: MenuItem; savings: number; shared: string[]; tag?: string }> = [];
     for (const m of menu) {
-      // Only dishes Pocket can put in the cart itself (no size/portion choice needed).
+      // Only dishes Hostel Drop can put in the cart itself (no size/portion choice needed).
       if (inCart.has(m.id) || m.inStock === false || m.needsCustomisation) continue;
       if (!(m.price > 0) || m.price >= line.unitPrice) continue;
       if (m.price < line.unitPrice * RULES.minSwapPriceRatio) continue;
@@ -273,6 +266,7 @@ export function dropMove(cart: FoodCart, drop: DropOffer | null | undefined): Dr
   if (!drop || fee === undefined || !(fee > 0)) return null;
   const savings = rupees(fee - drop.feeEach);
   if (savings < 1) return null;
+  const gang = drop.gang ? { inDrop: drop.gang.inDrop, discount: gangDiscount(cart, drop.gang.rate) } : null;
   return {
     kind: "drop",
     id: `drop:${drop.id}`,
@@ -284,7 +278,16 @@ export function dropMove(cart: FoodCart, drop: DropOffer | null | undefined): Dr
     deliveryFee: fee,
     feeEach: drop.feeEach,
     joined: drop.joined,
+    riders: drop.riders,
+    gang,
   };
+}
+
+/** Gang Pass: the rate off the food (item total after any coupon), rounded to the rupee. 0 when the gang isn't 3 strong in the drop. */
+export function gangDiscount(cart: FoodCart, rate: number): number {
+  if (!(rate > 0)) return 0;
+  const food = Math.max(0, cart.bill.itemTotal - (cart.bill.discount ?? 0));
+  return Math.round(food * rate);
 }
 
 export function couponSavings(c: Coupon, itemTotal: number): { savings: number | null; basis: CouponSuggestion["basis"] } {
@@ -439,43 +442,26 @@ export function rankSuggestions(list: Suggestion[]): Suggestion[] {
 }
 
 export function checkCart(input: CartCheckInput): CartCheckResult {
-  const { today, pot, ledger, cart } = input;
+  const { cart } = input;
   const cartTotal = rupees(cart.bill.toPay);
-  const potBefore = forecastPot(pot, ledger, today);
-  const potAfter = forecastPot(pot, ledger, today, cartTotal);
-
   const swaps = findSwaps(cart, input.menu, input.sources.menu);
   const coupon = bestCoupon(cart, input.coupons, input.sources.coupons);
   const combo = swapThenCoupon(cart, swaps, input.coupons, input.sources);
-  const drop = dropMove(cart, input.drop);
+  const whole = cartInstamartAlternative(cart, input.instamartCartMatches ?? [], input.sources.instamart);
   const suggestions = rankSuggestions([
     ...(combo ? [combo] : []),
     ...swaps,
     ...findHealthierSwaps(cart, input.menu, input.sources.menu, swaps),
-    ...(drop ? [drop] : []),
     ...(coupon ? [coupon] : []),
     ...findInstamartAlternatives(cart, input.instamartMatches, input.sources.instamart),
-    ...(() => {
-      const whole = cartInstamartAlternative(cart, input.instamartCartMatches ?? [], input.sources.instamart);
-      return whole ? [whole] : [];
-    })(),
+    ...(whole ? [whole] : []),
   ]);
-
   const best = suggestions[0] ?? null;
-  const bestTotal = best && best.savings !== null ? rupees(cartTotal - best.savings) : null;
-  const potAfterBest = bestTotal !== null ? forecastPot(pot, ledger, today, bestTotal) : null;
-  const onTrack = (amount: number) => (input.pots ? keepsWeekOnBudget(input.pots, ledger, today, { pot: pot.id, amount }) : null);
-
   return {
-    verdict: verdictFor(cartTotal, potBefore),
     cartTotal,
-    potBefore,
-    potAfter,
     suggestions,
     best,
-    potAfterBest,
-    daysAfterToday: daysBetween(today, monthEnd(today)),
-    onTrackAsIs: onTrack(cartTotal),
-    onTrackAfterBest: bestTotal !== null ? onTrack(bestTotal) : null,
+    bestAllIn: best && best.savings !== null ? rupees(cartTotal - best.savings) : null,
+    drop: dropMove(cart, input.drop),
   };
 }

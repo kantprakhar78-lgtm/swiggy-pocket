@@ -1,6 +1,6 @@
 import { copilotMessage } from "@/lib/copilot/copilot";
-import { getCheck } from "@/lib/pocket/flows";
-import { body, json } from "@/lib/pocket/http";
+import { getCheck } from "@/lib/drop/flows";
+import { body, json } from "@/lib/drop/http";
 
 // POST /api/copilot/cart {checkId} -> copilot message for a cart check. The LLM
 // sees only the brief (figures computed by the engine from live Swiggy data).

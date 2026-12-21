@@ -1,5 +1,5 @@
-import { addAllToCart, PocketError } from "@/lib/pocket/flows";
-import { body, json } from "@/lib/pocket/http";
+import { addAllToCart, DropError } from "@/lib/drop/flows";
+import { body, json } from "@/lib/drop/http";
 import { FOOD_ORDER_CAP } from "@/lib/swiggy/food";
 
 // POST /api/food/onestop/add {restaurant:{id,name}, items:[{itemId,quantity}], coupon?}
@@ -8,7 +8,7 @@ export async function POST(request: Request) {
   const b = await body<{ restaurant: { id: string; name?: string }; items: Array<{ itemId: string; quantity: number }>; coupon?: string }>(request);
   return json(async () => {
     const id = String(b.restaurant?.id ?? "");
-    if (!id) throw new PocketError("restaurant is required");
+    if (!id) throw new DropError("restaurant is required");
     const items = (Array.isArray(b.items) ? b.items : [])
       .map((i) => ({ itemId: String(i.itemId), quantity: Math.max(0, Math.min(20, Math.floor(Number(i.quantity) || 0))) }))
       .filter((i) => i.itemId && i.quantity > 0);

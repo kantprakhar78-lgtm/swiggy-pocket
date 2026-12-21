@@ -1,14 +1,14 @@
-import { PocketError, placeFoodOrder } from "@/lib/pocket/flows";
-import { body, isPot, json } from "@/lib/pocket/http";
+import { DropError, placeFoodOrder } from "@/lib/drop/flows";
+import { body, json } from "@/lib/drop/http";
 
-// POST /api/food/order {confirm: true, pot, toPay} -> Food place_food_order (Cash on delivery).
-// A REAL order: only after the user confirmed the cart, total and address on screen,
-// only with ALLOW_REAL_ORDER=true, never retried.
+// POST /api/food/order {confirm: true, toPay} -> Food place_food_order (Cash on delivery).
+// With ALLOW_REAL_ORDER unset (the default) it stops at "Order ready to place (demo mode)".
+// A REAL order only after the user confirmed the cart, total and address in a dialog; never retried.
 export async function POST(request: Request) {
-  const b = await body<{ confirm: boolean; pot: string; toPay: number }>(request);
+  const b = await body<{ confirm: boolean; toPay: number }>(request);
   return json(async () => {
-    if (b.confirm !== true) throw new PocketError("Confirm the order first");
-    if (typeof b.toPay !== "number") throw new PocketError("Missing the total you confirmed");
-    return placeFoodOrder(isPot(b.pot) ? b.pot : "meals", b.toPay);
+    if (b.confirm !== true) throw new DropError("Confirm the order first");
+    if (typeof b.toPay !== "number") throw new DropError("Missing the total you confirmed");
+    return placeFoodOrder(b.toPay);
   });
 }

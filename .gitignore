@@ -40,6 +40,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# Swiggy OAuth tokens, discovered tool lists and local Pocket state
+# Swiggy OAuth tokens, discovered tool lists and local Hostel Drop state
 .swiggy/
 !.env.example

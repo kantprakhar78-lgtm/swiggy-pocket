@@ -110,7 +110,7 @@ async function openDemoConnection(server: SwiggyServer): Promise<Conn> {
     import("@/lib/demo/fake-swiggy.mjs"),
   ]);
   const tools = fake.fakeTools(server, { orderPrefix: "DEMO" });
-  const mcpServer = new Server({ name: `pocket-demo-${server}`, version: "0.0.0-demo" }, { capabilities: { tools: {} } });
+  const mcpServer = new Server({ name: `hostel-drop-demo-${server}`, version: "0.0.0-demo" }, { capabilities: { tools: {} } });
   mcpServer.setRequestHandler(types.ListToolsRequestSchema, async () => ({
     tools: Object.entries(tools).map(([name, [inputSchema]]) => ({
       name,

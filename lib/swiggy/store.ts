@@ -2,8 +2,9 @@ import "server-only";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { setting } from "@/lib/env";
 
-// Local, gitignored storage for Pocket state, discovered tool lists and OAuth
+// Local, gitignored storage for Hostel Drop state, discovered tool lists and OAuth
 // state. Single-user prototype: one Swiggy account per running dev server.
 export const STORE_DIR = path.join(process.cwd(), ".swiggy");
 
@@ -30,20 +31,20 @@ export async function removeJson(name: string): Promise<void> {
 
 // ---------------------------------------------------------------------------
 // Secrets (OAuth tokens). Swiggy's docs: never write tokens to disk in
-// plaintext; AES-256 at rest. With POCKET_SECRET set they are persisted with
+// plaintext; AES-256 at rest. With DROP_SECRET set they are persisted with
 // AES-256-GCM; without it they live in memory only (sign in again after a
 // server restart).
 // ---------------------------------------------------------------------------
 
-const g = globalThis as unknown as { __pocketSecrets?: Map<string, unknown>; __pocketSecretWarned?: boolean };
-const memory = (g.__pocketSecrets ??= new Map<string, unknown>());
+const g = globalThis as unknown as { __dropSecrets?: Map<string, unknown>; __dropSecretWarned?: boolean };
+const memory = (g.__dropSecrets ??= new Map<string, unknown>());
 
 function key(): Buffer | null {
-  const secret = process.env.POCKET_SECRET;
+  const secret = setting("SECRET");
   if (!secret || secret.length < 16) {
-    if (!g.__pocketSecretWarned) {
-      g.__pocketSecretWarned = true;
-      console.warn("[pocket] POCKET_SECRET not set (16+ chars): Swiggy tokens are kept in memory only.");
+    if (!g.__dropSecretWarned) {
+      g.__dropSecretWarned = true;
+      console.warn("[hostel-drop] DROP_SECRET not set (16+ chars): Swiggy tokens are kept in memory only.");
     }
     return null;
   }
@@ -62,7 +63,7 @@ export async function readSecret<T>(name: string): Promise<T | undefined> {
     const plain = Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]);
     return JSON.parse(plain.toString("utf8")) as T;
   } catch {
-    return undefined; // missing, or written with another POCKET_SECRET
+    return undefined; // missing, or written with another DROP_SECRET
   }
 }
 

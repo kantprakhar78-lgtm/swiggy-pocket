@@ -4,8 +4,8 @@ import { useCallback, useSyncExternalStore } from "react";
 
 // "Show me hostel drops": opt-in, on by default for the demo. The choice lives in this
 // browser only (localStorage); nothing about it is sent to the server.
-const KEY = "pocket:hostelGroups";
-const EVENT = "pocket:hostelGroups";
+const KEY = "hostelDrop:showDrops";
+const EVENT = "hostelDrop:showDrops";
 
 function subscribe(cb: () => void) {
   window.addEventListener(EVENT, cb);

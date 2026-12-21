@@ -1,15 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { checkCart } from "@/lib/money/cartCheck";
-import type { FoodCart, LedgerEntry, Pot } from "@/lib/money/types";
+import type { FoodCart } from "@/lib/money/types";
 import { cartCheckBrief } from "./brief";
 import { templateMessage } from "./templates";
 import { parseRupeeAmounts, validateCopilotText } from "./validate";
 
-const treat: Pot = { id: "treat", label: "Treat", monthlyLimit: 1500 };
-const ledger: LedgerEntry[] = [
-  { id: "1", date: "2026-12-05", pot: "treat", amount: 600, label: "x", source: "sample" },
-  { id: "2", date: "2026-12-12", pot: "treat", amount: 540, label: "y", source: "sample" },
-];
 const cart: FoodCart = {
   restaurantName: "Biryani Blues",
   lines: [{ itemId: "m1", name: "Chicken Dum Biryani", quantity: 1, unitPrice: 1329, lineTotal: 1329, isVeg: false, category: "Biryani" }],
@@ -19,9 +14,6 @@ const src = { server: "food" as const, tool: "t" };
 
 function makeBrief(coupons = [{ code: "TRYNEW", percentOff: 20, maxDiscount: 60 }]) {
   const result = checkCart({
-    today: "2026-12-19",
-    pot: treat,
-    ledger,
     cart,
     menu: [{ id: "m2", name: "Egg Biryani", price: 1229, isVeg: false, category: "Biryani" }],
     coupons,
@@ -43,7 +35,7 @@ describe("validateCopilotText", () => {
   it("accepts a message that only uses figures from the brief", () => {
     expect(brief.best_move).toMatchObject({ type: "swap_dish_and_coupon", saves: "₹160" });
     expect(brief.other_moves[0]).toMatchObject({ type: "swap_dish", saves: "₹100" });
-    const msg = `This ${brief.cart.all_in} order blows past your Treat pot. Swap to Egg Biryani and save ₹100 🙌`;
+    const msg = `${brief.cart.all_in} all-in. Swap to Egg Biryani and save ₹100 🙌`;
     expect(validateCopilotText(msg, brief)).toEqual({ ok: true });
   });
 
@@ -77,16 +69,12 @@ describe("templates", () => {
   it("cart template only uses brief figures and passes validation", () => {
     const brief = makeBrief();
     const text = templateMessage(brief);
-    expect(text).toContain("Swap to Egg Biryani and apply TRYNEW: you pay ₹1,221.");
-    expect(text).not.toContain("-₹"); // the pot goes negative: don't claim the move "keeps" anything
+    expect(text).toBe("₹1,381 all-in. Swap to Egg Biryani and apply TRYNEW: ₹1,221.");
     expect(validateCopilotText(text, brief)).toEqual({ ok: true });
   });
 
   it("cart template without any move still validates", () => {
     const result = checkCart({
-      today: "2026-12-19",
-      pot: treat,
-      ledger: [],
       cart,
       menu: [],
       coupons: [],

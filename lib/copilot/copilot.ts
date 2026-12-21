@@ -1,5 +1,6 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
+import { setting } from "@/lib/env";
 import type { CopilotBrief } from "./brief";
 import { logCopilot } from "@/lib/swiggy/mcp";
 import { templateMessage } from "./templates";
@@ -7,16 +8,17 @@ import { validateCopilotText } from "./validate";
 
 const MODEL = process.env.ANTHROPIC_MODEL || "claude-opus-5-5";
 
-const SYSTEM = `You write the copilot message for Swiggy Pocket, a budgeting copilot inside the Swiggy app for college students who live in hostels in India.
+const SYSTEM = `You write the copilot message for Swiggy Hostel Drop, a feature inside the Swiggy app that helps college students in hostels in India order together and pay less: gate drops at set times, an AI smart cart, and a Gang Pass.
 
-You get a JSON brief computed by Pocket's budget engine from live Swiggy data. Write one message of at most two short sentences (under 45 words). Sound like a smart senior in the hostel: casual, warm, direct, never preachy. Plain text only: no markdown, no hashtags, at most one emoji.
+You get a JSON brief computed by the Drop engine from live Swiggy data. Write one message of at most two short sentences (under 40 words). Sound like a smart senior in the hostel: casual, warm, direct, never preachy. Plain text only: no markdown, no hashtags, at most one emoji.
 
 Hard rules:
-- Use only facts from the brief. Never invent a dish, product, restaurant, coupon, price, date or number.
+- Use only facts from the brief. Never invent a dish, product, restaurant, coupon, price, time or number.
 - Copy every rupee amount exactly as written in the brief (for example "₹1,299"). Never do arithmetic and never round; if a figure is not in the brief, leave it out.
 - Name dishes, products and coupon codes exactly as written in the brief. Coupon codes go in capitals; write nothing else in capitals.
-- cart_check: first say the all-in price (cart.all_in) and what it leaves in the pot for how many days (days_left_after_today), e.g. "₹400 all-in leaves ₹300 for 9 days." Then the best_move: say its all-in price after the move (if_best_move_taken.all_in) and, when keeps_on_track is true for the move but false as-is, that it keeps them on track. If best_move is null, give only the budget picture. For swap_dish_and_coupon you may call the dish by to_short. For instamart_instead_of_whole_cart, compare the product price with delivery_cart_to_pay. For join_hostel_drop, say how much cheaper it is to join the drop at drop_time. For healthier_swap, name the tag.
-- Never tell the student to track, log or check their spending.`;
+- Start with the all-in price (cart.all_in), e.g. "₹400 all-in." Then the best_move with its all-in price after the move (if_best_move_taken.all_in). For swap_dish_and_coupon you may call the dish by to_short. For instamart_instead_of_whole_cart, compare product_price with delivery_cart_to_pay. For healthier_swap, name the tag. Then, if next_drop is set, say how much the drop at drop_time saves on delivery (next_drop.saves).
+- If best_move is null, give the all-in price and the drop only.
+- Never talk about budgets, spending limits or tracking spending.`;
 
 export interface CopilotResult {
   text: string;
@@ -61,7 +63,7 @@ async function writeMessage(brief: CopilotBrief): Promise<CopilotResult & { cach
     fallbackReason: reason,
   });
 
-  if (process.env.POCKET_COPILOT === "template") return fallback("POCKET_COPILOT=template");
+  if (setting("COPILOT") === "template") return fallback("DROP_COPILOT=template");
   if (!process.env.ANTHROPIC_API_KEY) return fallback("no ANTHROPIC_API_KEY set");
 
   let result: CopilotResult;

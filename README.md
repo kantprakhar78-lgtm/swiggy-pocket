@@ -1,14 +1,16 @@
-# Swiggy Pocket: flex more, spend less
+# Swiggy Hostel Drop: Order together, pay less.
 
-A prototype for Swiggy's *Food for Thought 2.0* case competition. Swiggy Pocket is an AI copilot inside Swiggy for students living in hostels. It has exactly three features (bottom nav: **Pocket · Food · Drops · Recap**):
+A prototype for Swiggy's *Food for Thought 2.0* case competition. Swiggy Hostel Drop helps students in one hostel order together: everyone's own Swiggy order rides in a shared trip to the hostel gate, so the delivery fee is split. It has exactly three features (bottom nav: **Drops · Food · Gang · Run**):
 
-1. **Budget pots.** Set up your month once (allowance, the day it arrives, how much goes to food), split into Meals, Treat and Instamart pots. Each pot shows the money left and "lasts until <date>". Nothing to track by hand; the warning only appears at checkout.
-2. **AI smart cart.** Before you pay, *Check with Pocket* shows the all-in price and the best move: a cheaper or healthier dish from the same menu, the best Swiggy coupon, the same thing on Instamart, or joining the next Hostel Drop. *One-Stop Cart* finds one restaurant that has everything you're craving.
-3. **Hostel Drops.** Scheduled gate drops (lunch, dinner, late) where the delivery fee per person falls as the drop fills, a group order optimiser with split-pay, and the twice-weekly Instamart *Hostel Run*. Counts only: no names, rooms or avatars anywhere.
+1. **Gate Drops** (Drops tab, the home screen). Fixed delivery slots at the hostel gate: 1:30 pm lunch, 8:30 pm dinner, 10:15 pm late ("before curfew"). Each drop closes 15 minutes before it leaves. The card shows orders joined, the fee per person now, the next step ("6 more orders → ₹6 each") and the riders needed ("14 orders · 4 riders instead of 14"). Joining attaches your real Swiggy cart; you still place your own order on your own cart.
+2. **AI smart cart** (Food tab). *What are you craving?* takes several items ("pizza + butter paneer + cold coffee", optionally "under ₹500") and finds one restaurant that has them all (One-Stop Cart). **Check before you pay** shows the all-in price, how much cheaper the next drop is, and the best move: a cheaper or healthier swap from the same menu, the best coupon, or Instamart for snacks and drinks. The copilot puts it in one sentence.
+3. **Gang Pass** (Gang tab). Register a gang of 4–8 hostelmates. When 3+ of you are in the same drop, each gets 10% off, funded by the shared delivery trip. The group cart optimiser rebuilds everyone's cravings into the cheapest combined order, with split-pay and a monthly gang recap.
 
-The **Recap** tab shows what Pocket saved you last month and how many weeks you stayed on budget.
+The **Run** tab is the **Instamart Hostel Run**: twice a week (Tuesday and Friday, 7:30 pm) groceries come to the same gate point for a lower fee.
 
-The page shows the app in a phone frame, sized to fill the screen (about 1.2× on a laptop or 1080p screen; edge to edge on a real phone). **How it works** (top right) opens two side panels: the pitch and Swiggy sign-in on the left, and a **live log of every Swiggy MCP call** on the right, so a screen recording can show what is real. The choice is remembered in the browser.
+The page shows the app in a phone frame, sized to fill the screen (about 1.2× on a laptop or 1080p screen; edge to edge on a real phone). **How it works** (top right) opens two side panels: the pitch and Swiggy sign-in on the left, and a **live log of every Swiggy MCP call** on the right (tool, status, time), so a screen recording can show what is real.
+
+*Not an official Swiggy app. A student prototype built on Swiggy's public MCP servers.*
 
 ---
 
@@ -26,7 +28,7 @@ cp .env.example .env.local   # then fill it in, see below
 npm run dev                  # http://localhost:3000
 ```
 
-1. Open <http://localhost:3000>, go to the **Food** tab and tap **Sign in with Swiggy** (also in the left panel under **How it works**).
+1. Open <http://localhost:3000>, open **How it works** and tap **Sign in with Swiggy** in the left panel.
 2. Sign in on Swiggy's page with your phone number and OTP. One sign-in covers both servers (Food and Instamart).
 3. Once you are redirected back, the server connects to `/food` and `/im` one after the other, calls `listTools()` on each, and logs every tool name with its input schema (`[swiggy-mcp] food.search_restaurants input={…}`). It also writes the lists to `.swiggy/tools-food.json` and `.swiggy/tools-instamart.json`. You can see them at `/api/swiggy/tools`.
 
@@ -34,15 +36,17 @@ npm run dev                  # http://localhost:3000
 
 | Variable | What it does |
 |---|---|
-| `ANTHROPIC_API_KEY` | Claude writes the copilot's wording. You can run `ant auth login` once instead of setting a key. Bubbles Claude wrote are labelled **✦ Claude**; with no key, or when a message fails the ₹ check, the template is used and labelled **Template**. The side panel logs which one wrote each message. |
-| `POCKET_SECRET` | 16+ characters. Encrypts the Swiggy OAuth tokens at rest (AES-256-GCM, `.swiggy/*.enc`). Swiggy's docs say tokens must not sit on disk in plain text, so without this they stay in memory and you sign in again after each restart. |
+| `ANTHROPIC_API_KEY` | Claude writes the copilot's wording. You can run `ant auth login` once instead of setting a key. Bubbles Claude wrote are labelled **✦ Claude**; with no key, or when a message fails the ₹ check, the template is used and labelled **Template**. The side panel logs which one wrote each message. Setting it on a public deployment spends API credits on every visitor's cart check. |
+| `DROP_SECRET` | 16+ characters. Encrypts the Swiggy OAuth tokens at rest (AES-256-GCM, `.swiggy/*.enc`); in demo mode it signs the visitor cookie. Without it, tokens stay in memory and you sign in again after each restart. |
 | `APP_BASE_URL` | Default `http://localhost:3000`. The OAuth redirect is `APP_BASE_URL/api/swiggy/callback`. |
-| `ALLOW_REAL_ORDER` | Default `false`. With `false`, "Place order" runs every check and stops at **Order ready to place (demo mode)**; nothing is ordered. Set `true` to let `place_food_order` run. **On production this places a real cash-on-delivery order.** The older name `SWIGGY_ALLOW_ORDER_PLACEMENT` still works. Always off in demo mode. |
-| `SWIGGY_FOOD_MCP_URL`, `SWIGGY_INSTAMART_MCP_URL` | Default `https://mcp.swiggy.com/food` and `/im`. Point them at staging (`https://mcp-staging.swiggy.com/…`) or at the local test double. The app shows a **LIVE · <tool>**, **STAGING** or **MOCK** badge to match, and the status panel shows "Food: connected (live)" / "Instamart: connected (live)". |
-| `POCKET_TODAY` | Overrides the demo day. Pocket runs on a fixed clock, **22 Dec 2026, 8:00 pm IST**, so every take shows the same forecasts. |
-| `POCKET_TIME` | Overrides the demo time (`HH:MM`, IST). `22:30` shows the late-night Instamart rule. |
-| `POCKET_CLOCK` | `real` uses the real date and time instead of the demo clock. |
-| `ANTHROPIC_MODEL`, `POCKET_COPILOT=template`, `SWIGGY_CLIENT_NAME` | Optional overrides. |
+| `ALLOW_REAL_ORDER` | Default `false`. With `false`, "Place order" runs every check and stops at **Order ready to place (demo mode)**; nothing is ordered. With `true`, an explicit confirm dialog comes before `place_food_order`. **On production this places a real cash-on-delivery order.** The older name `SWIGGY_ALLOW_ORDER_PLACEMENT` still works. Always off in demo mode. |
+| `SWIGGY_FOOD_MCP_URL`, `SWIGGY_INSTAMART_MCP_URL` | Default `https://mcp.swiggy.com/food` and `/im`. Point them at staging (`https://mcp-staging.swiggy.com/…`) or at the local test double. Badges read **LIVE · <tool>**, **STAGING** or **MOCK** to match, and the status shows "Food: connected (live)" / "Instamart: connected (live)". |
+| `DROP_TODAY`, `DROP_TIME` | Override the demo day (`YYYY-MM-DD`) or time (`HH:MM`, IST). The app runs on a fixed clock, **Saturday 19 Dec 2026, 7:45 pm**, so every take shows the same drops. `21:30` shows the 10:15 pm late drop open. |
+| `DROP_CLOCK` | `real` uses the real date and time instead of the demo clock. |
+| `DROP_DEMO` | `1` turns on demo mode (below). |
+| `ANTHROPIC_MODEL`, `DROP_COPILOT=template`, `SWIGGY_CLIENT_NAME` | Optional overrides. |
+
+Deployments set up before the rename can keep `POCKET_DEMO` and `POCKET_SECRET`: they are read as a fallback for `DROP_DEMO` and `DROP_SECRET`. `POCKET_TODAY` is ignored.
 
 ### Checks
 
@@ -50,26 +54,49 @@ npm run dev                  # http://localhost:3000
 npm test && npm run typecheck && npm run lint && npm run build
 ```
 
-The unit tests cover the money engine (forecast, swaps, coupons, budget streak, Recap), the copilot's amount validator, and the Swiggy result normalisers against payloads shaped like the documented output schemas.
+The unit tests cover the drop engine (schedule, fee per person, riders, join ticker, departure), Gang Pass (threshold, discount, recap), the money engine (swaps, coupons, One-Stop Cart, group optimiser, split-pay), the hostel seed, the copilot's amount validator and templates, and the Swiggy result normalisers.
 
 ---
 
 ## What's real on screen
 
-Every element carries a badge that says where its data comes from.
+Every Swiggy-backed element carries a badge that says where its data comes from.
 
-| Badge | Meaning | Where |
+| Badge | Means | Where |
 |---|---|---|
-| **LIVE** + tool name | A real Swiggy MCP call made server-side. It also shows up in the calls log (**How it works**). | Addresses, restaurant search, menus, the Food cart, coupons, applying a coupon, placing and tracking the order, Instamart search and cart |
-| **POCKET ENGINE** | Deterministic TypeScript in `lib/money`. Never the LLM. | Pots, all-in price, best move, One-Stop Cart, group optimiser and split-pay, drop fee per person, budget streak, Recap |
-| **✦ CLAUDE · WORDS ONLY** | Copilot wording from Claude. It is checked before it is shown. | The copilot bubble in *Check with Pocket* |
-| **TEMPLATE** | The deterministic fallback wording | Same boxes, when there is no key, the model refuses, or validation fails |
-| **SIMULATED** | Swiggy has no API for this yet | Hostel Drops: orders joined, the drop schedule, group friends and UPI requests (the fee being split is the real delivery fee from your cart); the Hostel Run schedule |
-| **SAMPLE DATA** | A seeded November and 1–21 December, so the forecast, budget streak and Recap have history | Home "Recent", budget streak, Recap |
+| **LIVE · <tool>** | A real Swiggy MCP call (production) | Carts, menus, fees, coupons, Instamart products, order tracking |
+| **DEMO · <tool>** | The same MCP call, answered by the built-in test double (hosted demo) | Same places, on the Vercel link |
+| **DROP ENGINE** | Deterministic TypeScript in `lib/drop` and `lib/money`. Never the LLM. | Fee per person, riders, next step, all-in price, best move, One-Stop Cart, group optimiser, split-pay, gang discount |
+| **SIMULATED** | No Swiggy tool exists for this yet | Drop schedule and join counts, gang members, Student Rewards badge, UPI requests, Hostel Run schedule and fee, the rider tracker when no real order was placed |
+| **SAMPLE DATA** | Seeded history | Hostel order patterns, the monthly gang recap |
+| **✦ Claude / Template** | Who wrote the copilot sentence | The copilot bubble in *Check before you pay* |
 
-### The copilot rule
+### The drop engine
 
-The model never does money maths. `lib/copilot/brief.ts` builds a JSON brief: pot state, the live cart, and candidate swaps, coupons and Instamart items, all taken from MCP, with every amount already formatted as `₹…`. Claude returns one short message (`lib/copilot/copilot.ts`). `lib/copilot/validate.ts` then rejects the message if any ₹ amount in it is not in the brief, or if it names a coupon code that is not in the brief. A rejected message is replaced with the template message (`lib/copilot/templates.ts`). The model is `claude-opus-5-5` at low effort, with the API's server-side refusal fallback turned on.
+- **Fee per person.** The drop shares the real delivery fee from `get_food_cart`. Orders ride in bundles of at most 4 per rider, so 14 orders need 4 riders instead of 14. The fee each is `max(₹5, ⌈fee × 2.7 ÷ orders⌉)`, never above the fee alone: on the ₹39 delivery fee, 9 orders → ₹12, 14 → ₹8, 20 → ₹6. (A fixed rider cost of 2.7 fees per drop is shared across everyone in it.)
+- **Join counts** are simulated and counts only: no names, initials, avatars or rooms anywhere. At 7:45 pm the 8:30 pm drop has 9 orders; on screen one more joins every 3 seconds up to its usual 14 (you included once you join), then it stops.
+- **Gang Pass.** 3+ gang members in the same drop: 10% off each member's food after coupons.
+- **Hostel seed.** About 60 students' past orders over 4 weeks (472 orders, counts only) give the patterns on the Drops tab: most orders from two brands, and Saturday peaks at 8–9 pm and 10 pm–12 am.
+
+### The copilot
+
+The model never does money maths. `lib/copilot/brief.ts` builds a JSON brief: the live cart, the best move and the next drop, all computed by the engine from MCP data, with every amount already formatted as `₹…`. Claude returns one short sentence (`lib/copilot/copilot.ts`). `lib/copilot/validate.ts` rejects it if any ₹ amount in it is not in the brief, or if it names a coupon code that is not in the brief; a rejected message is replaced with the template (`lib/copilot/templates.ts`). The model is `claude-opus-5-5` at low effort, with the API's server-side refusal fallback turned on.
+
+---
+
+## Swiggy MCP tools used
+
+| Feature | Tools |
+|---|---|
+| Gate Drops | `get_food_cart` (the real fee and the cart attached to a drop), `track_food_order` (LIVE tracking after a real order) |
+| AI smart cart | `search_restaurants`, `get_restaurant_menu`, `update_food_cart`, `get_food_cart`, `flush_food_cart`, `fetch_food_coupons`, `apply_food_coupon`, `search_products` (Instamart alternative), `place_food_order` (only with `ALLOW_REAL_ORDER=true` and a confirm), `get_food_orders` |
+| Gang Pass | `search_restaurants`, `get_restaurant_menu`, `fetch_food_coupons`, `update_food_cart` (the combined cart) |
+| Instamart Hostel Run | `your_go_to_items` ("Usually needed"), `search_products`, `update_cart`, `get_cart` |
+| Both servers | `get_addresses` |
+
+### What is simulated, and why
+
+Swiggy MCP has no shared-cart, group-order, gang or payment-request tool yet. So drop scheduling and join counts, gang membership and Student Rewards verification, UPI requests (nothing is sent), the Hostel Run schedule and fee, and the rider tracker (when no real order was placed) are simulated and labelled SIMULATED. Carts, menus, fees, coupons and products are real from Swiggy (or the test double on the hosted demo).
 
 ---
 
@@ -81,14 +108,14 @@ This follows Swiggy's developer docs (Authenticate, Connect with the MCP SDK, Re
 - **Transport.** `StreamableHTTPClientTransport` in stateless JSON mode. Sessions are opened one server at a time, never in parallel. All calls happen in route handlers; the browser only talks to `/api/*`. See `lib/swiggy/mcp.ts`.
 - **Tool discovery.** No tool name is guessed. Each call checks the tool appears in that server's `listTools()` result, and fails with a clear error if it is missing.
 - **Results.** Read `structuredContent` first, then the JSON text envelope. `isError` or `success:false` throws `SwiggyToolError`, which carries Swiggy's `reportId`.
-- **Retries.** Retryable errors (429 and `Retry-After`, 5xx, -32000, -32603, timeouts) back off from 500 ms, doubling to 8 s, with up to 5 retries. `place_food_order` is **never** retried. If it fails, Pocket checks `get_food_orders(activeOnly)` and reports "uncertain" instead of ordering twice.
+- **Retries.** Retryable errors (429 and `Retry-After`, 5xx, -32000, -32603, timeouts) back off from 500 ms, doubling to 8 s, with up to 5 retries. `place_food_order` is **never** retried. If it fails, the app checks `get_food_orders(activeOnly)` and reports "uncertain" instead of ordering twice.
 - **Orders.** An explicit confirm sheet comes first. Swiggy's ₹1000 cap is enforced, and the cart is re-read just before the order (a changed total is refused). Payment is cash on delivery only, with Swiggy's wording: "pay in the Swiggy app any time until delivery, or on delivery". Tracking polls at most every 10 s.
 - **Privacy.** The call log masks addresses, phone numbers and coordinates, and never logs response bodies. Addresses are cached in memory.
 - **Brand.** "Powered by Swiggy" and "Powered by Instamart" badges use the square logos on discovery, cart and tracking screens. There is no "official app" claim.
 
 ### Adapter map
 
-| Pocket function | Swiggy tool |
+| App function | Swiggy tool |
 |---|---|
 | `food.getAddresses` | `get_addresses` |
 | `food.searchRestaurants` | `search_restaurants` |
@@ -117,7 +144,7 @@ npm run mock:swiggy
 ```
 
 ```bash
-SWIGGY_FOOD_MCP_URL=http://localhost:4010/food SWIGGY_INSTAMART_MCP_URL=http://localhost:4010/im ALLOW_REAL_ORDER=true POCKET_SECRET=rehearsal-secret-123 npm run dev
+SWIGGY_FOOD_MCP_URL=http://localhost:4010/food SWIGGY_INSTAMART_MCP_URL=http://localhost:4010/im ALLOW_REAL_ORDER=true DROP_SECRET=rehearsal-secret-123 npm run dev
 ```
 
 Don't record the competition video against the mock: the badges will say MOCK.
@@ -126,62 +153,59 @@ Don't record the competition video against the mock: the badges will say MOCK.
 
 ## Hosted demo (Vercel)
 
-The public link runs in **demo mode** (`POCKET_DEMO=1`), so judges can click through without a Swiggy account. It is not the real integration:
+The public link runs in **demo mode** (`DROP_DEMO=1`), so judges can click through without a Swiggy account. It is not the real integration:
 
-- **Swiggy is replaced by the same test double**, run inside the app and reached over MCP's in-memory transport (`lib/demo/fake-swiggy.mjs`). The MCP client, tool names, adapters, cart check and money engine are the same code as the live version.
-- **Nothing reaches Swiggy.** Sign-in is off, and "Place order" goes to the test double. Badges read **DEMO**, and a notice at the top says so on every screen size.
-- **Each visitor gets their own copy.** Pots, carts and orders live in a signed, compressed cookie (`lib/demo/visitor.ts`), so no visitor sees another's data and no server storage is needed. The calls panel is fed by the tool calls each response made.
+- **Swiggy is replaced by the same test double**, run inside the app and reached over MCP's in-memory transport (`lib/demo/fake-swiggy.mjs`). The MCP client, tool names, adapters, cart check and engine are the same code as the live version. Restaurant names are invented (for example *Meal Box Co.* and *Bowl Street* stand in for the brands that lead hostel orders).
+- **Nothing reaches Swiggy.** Sign-in is off, and "Place order" goes to the test double. Badges read **DEMO**, and a notice at the top says it is a student prototype, not an official Swiggy app.
+- **Each visitor gets their own copy.** Carts, the joined drop, the gang and the run list live in a signed, compressed cookie (`lib/demo/visitor.ts`), so no visitor sees another's data and no server storage is needed. The calls panel is fed by the tool calls each response made.
 - **Why not real Swiggy from Vercel:** Swiggy's v1 access is invite-based and only allowlisted redirect URIs can sign in (`http://localhost` is allowed for local development). A hosted URL would need Swiggy to add it.
 
 Environment variables for the hosted demo:
 
 | Variable | Value |
 | --- | --- |
-| `POCKET_DEMO` | `1` |
-| `POCKET_SECRET` | 16+ random characters; signs the visitor cookie |
-| `POCKET_TODAY` | optional; leave it unset to use the fixed demo day, 22 Dec 2026 |
-| `ANTHROPIC_API_KEY` | optional; without it the copilot uses its template messages, labelled TEMPLATE |
+| `DROP_DEMO` (or `POCKET_DEMO`) | `1` |
+| `DROP_SECRET` (or `POCKET_SECRET`) | 16+ random characters; signs the visitor cookie |
+| `ANTHROPIC_API_KEY` | optional; without it the copilot uses its template messages, labelled Template. With it, every visitor's check spends credits. |
 
 To try demo mode locally:
 
 ```bash
-POCKET_DEMO=1 POCKET_SECRET=local-demo-secret npm run dev
+DROP_DEMO=1 DROP_SECRET=local-demo-secret npm run dev
 ```
 
 ---
 
 ## A 2–3 minute demo script
 
-The app runs on a fixed clock (Tue 22 Dec 2026, 8:00 pm), and the sample month matches the business deck: ₹4,000 budget (Meals ₹2,800, Treat ₹500, Instamart ₹700), ₹700 / ₹210 / ₹220 left. Open **How it works** and click **Reset to the sample month** in the left panel. Tick **Blur addresses** before recording. Record in full screen (F11). Keep the panels hidden except when you point at the live calls log.
+The app runs on a fixed clock: **Saturday 19 Dec 2026, 7:45 pm**, Hostel 4, Example University, Mumbai. Open **How it works** and click **Reset to Sat 19 Dec, 7:45 pm** in the left panel. Tick **Blur addresses** before recording. Record in full screen (F11). Keep the panels hidden except when you point at the calls log.
 
-1. **Pocket tab (15 s).** Three pots with money left and "lasts until…", the budget streak ("2 weeks on budget" this month, "Last month: 4 weeks"). Nothing to track.
-2. **Food → "pizza" → Campus Pizza Lab (15 s).** Add the **Large Farmhouse Pizza**. Open **How it works** and point at the log as the calls come in.
-3. **Cart → pay from Meals → "Check with Pocket" (35 s).** All-in price on top: *"₹400 all-in leaves ₹300 for 9 days."* The copilot: *"₹400 all-in leaves ₹300 for 9 days. The ₹260 combo + coupon keeps you on track."* The best move swaps to the **Pizza + Garlic Bread Combo** and applies **HOSTEL40**: ₹260 all-in. Other moves: a lighter pizza, joining the 8:30 pm drop.
-4. **One-Stop Cart (20 s).** Food → *What are you craving?* → "pizza + butter paneer": *Campus Bites has both: ₹470 all-in, one delivery fee instead of two.* vs ₹640 from separate places. **Add all to cart**.
-5. **Drops tab (40 s).** *"8:30 pm gate drop: 14 orders joined, fee now ₹8 each. Join before 8:15 pm?"*, "6 more orders → ₹6 each". **Start a group order** → Optimise: *6 friends, 6 cravings: one restaurant covers all. ₹1,640 separately → ₹1,190 combined*, split-pay and simulated UPI requests. *Hostel Run*: Pocket suggests coffee, Maggi and shampoo; instant delivery fee vs Hostel Run fee.
-6. **Recap (15 s).** *Pocket Recap · November*: ₹1,240 saved, 4 weeks on budget, the breakdown, and Share, which gives a PNG.
-
-**Budget streak:** a whole Mon–Sun week counts as on budget if, at its Sunday, each pot's month-to-date spend is within its pace (limit × day ÷ days in month). It counts weeks, never orders, and starts fresh on the 1st.
+1. **Drops (30 s).** *"8:30 pm gate drop is open: 9 orders joined, fee now ₹12 each."* Watch it tick up to *"14 orders joined, fee now ₹8 each. Join before 8:15 pm?"*, "14 orders · 4 riders instead of 14", "6 more orders → ₹6 each". Read the honesty note under the card.
+2. **Food → One-Stop (20 s).** *What are you craving?* → "pizza + butter paneer": *"Pizza + butter paneer? Campus Bites has both: ₹470 all-in, one delivery fee instead of two."* vs *"From separate places: ₹640 with 2 delivery fees"*. **Add all to cart**.
+3. **Food → "pizza" → Campus Pizza Lab (35 s).** Add the **Large Farmhouse Pizza** → View cart → **Check before you pay**. ₹400 all-in with the breakdown; *"₹31 cheaper if you join the 8:30 pm gate drop"*; best move: the **Pizza + Garlic Bread Combo** + **HOSTEL40**, ₹400 → ₹260. Copilot: *"₹400 all-in. The ₹260 combo + coupon HOSTEL40 gets you the same meal, and the 8:30 pm drop saves another ₹31 on delivery."* Join the drop, tap **Do both**, then **Place order** → *Order ready to place (demo mode)*.
+4. **Gang (40 s).** Register a gang (verified via Student Rewards, simulated): *"3 of your gang are in the 8:30 pm drop: 10% off for each of you."* **Start a group cart** → **Optimise**: *"6 friends, 6 cravings: one restaurant covers all. ₹1,640 separately → ₹1,190 combined."* Split-pay with the gang discount, **Send UPI requests** (simulated), the December gang recap and **Share** (PNG).
+5. **Drops → Demo: skip to 8:30 pm (15 s).** *"14 orders, 4 riders instead of 14. Fee ₹8 each, gang 10% off."* and the tracker ("Rider 2 of 4 at the gate"; LIVE via `track_food_order` when a real order was placed).
+6. **Run (15 s).** Tuesday 7:30 pm Hostel Run, "21 hostelmates in this run". Add coffee from **Usually needed** (a real `update_cart`), then *"Instant delivery fee ₹25 vs Hostel Run fee ₹5"*.
 
 ---
 
 ## Limits (by design, for a prototype)
 
-- **Dishes with size or add-on options** (`hasVariants`) cannot be added from Pocket: their schemas aren't documented. They show "add in the Swiggy app".
-- **Hostel Drops, group joining and the Hostel Run schedule are simulated.** Swiggy MCP has no shared-cart or group-order tool yet. Fees and carts are real from Swiggy.
+- **Dishes with size or add-on options** (`hasVariants`) cannot be added from the app: their schemas aren't documented. They show "add in the Swiggy app".
+- **Gate Drops, Gang Pass membership and the Hostel Run schedule are simulated** (see above). Fees and carts are real from Swiggy.
 - **Group carts over ₹1,000** (the ₹1,190 demo group cart) can be built through MCP but not placed: Swiggy's MCP order cap is ₹1,000.
-- **Instamart checkout is left to the Swiggy app.** Pocket fills the real Instamart cart; it doesn't call `checkout`.
-- **Pocket's own state** (pots, ledger, Hostel Run list) lives in `.swiggy/pocket.json` for a single local user. It is gitignored. In demo mode it lives in each visitor's cookie instead.
+- **Instamart checkout is left to the Swiggy app.** The Run fills the real Instamart cart; it doesn't call `checkout`.
+- **The app's own state** (joined drop, gang, Hostel Run list) lives in `.swiggy/hostel-drop.json` for a single local user. It is gitignored. In demo mode it lives in each visitor's cookie instead.
 - **Production checklist**, if this went further: apply at Swiggy's `/access` page with this video, use an HTTPS redirect, move token storage to a KMS-backed store, and get a DPA for LLM inference outside India (the brief sent to Claude holds no address or phone number, only dish names and amounts).
 
 ## Layout
 
 ```
 app/                 UI (phone frame, screens) and route handlers under app/api
-lib/money/           deterministic money engine + tests
+lib/drop/            drop engine, Gang Pass, hostel seed, app flows (cart check, moves, order, drops), state
+lib/money/           deterministic money engine (swaps, coupons, One-Stop, group optimiser, split-pay) + tests
 lib/copilot/         brief → Claude → validator → template fallback
 lib/swiggy/          MCP client, OAuth, Food + Instamart adapters, normalisers
-lib/pocket/          app flows (cart check, moves, order), state, hostel sim
 lib/demo/            test double data and tools, per-visitor cookie state (demo mode)
 scripts/             local Swiggy MCP test double (HTTP + OAuth)
 ```

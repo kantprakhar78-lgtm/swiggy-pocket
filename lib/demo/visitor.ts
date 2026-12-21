@@ -3,35 +3,36 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { cookies } from "next/headers";
-import type { PocketState } from "@/lib/pocket/state";
-import type { Journey } from "@/lib/pocket/session";
+import { setting } from "@/lib/env";
+import type { DropState } from "@/lib/drop/state";
+import type { Journey } from "@/lib/drop/session";
 import type { CallLogEntry } from "@/lib/swiggy/mcp";
 import { freshFakeState, type FakeSwiggyState } from "./fake-swiggy.mjs";
 
-// Demo mode (POCKET_DEMO=1) is the hosted, public version: Swiggy is replaced
+// Demo mode (DROP_DEMO=1) is the hosted, public version: Swiggy is replaced
 // by the in-process test double, and everything one visitor does lives in a
 // compressed cookie in their own browser. No server-side storage, so it works
 // on serverless hosts, and no visitor can see or change another's data.
 
 export function isDemo(): boolean {
-  const v = process.env.POCKET_DEMO;
+  const v = setting("DEMO");
   return v === "1" || v === "true";
 }
 
 export interface VisitorState {
-  v: 1;
-  /** Budget pots, ledger, Hostel Run list. Undefined until first read: a fresh sample month. */
-  pocket?: PocketState;
+  v: 2;
+  /** Hostel Run list and gang. Undefined until first read. */
+  app?: DropState;
   journey: Journey;
   swiggy: FakeSwiggyState;
 }
 
 export function freshJourney(): Journey {
-  return { selectedAddress: {}, checks: [], pendingSavings: {}, seq: 0 };
+  return { selectedAddress: {}, checks: [], seq: 0, dropsSeenAt: Date.now() };
 }
 
 export function freshVisitor(): VisitorState {
-  return { v: 1, journey: freshJourney(), swiggy: freshFakeState() };
+  return { v: 2, journey: freshJourney(), swiggy: freshFakeState() };
 }
 
 interface Visit {
@@ -68,16 +69,16 @@ export function recordVisitCall(entry: Omit<CallLogEntry, "id">): void {
 }
 
 // ---------------------------------------------------------------------------
-// Cookie codec: JSON -> deflate -> base64url, signed when POCKET_SECRET is set,
+// Cookie codec: JSON -> deflate -> base64url, signed when DROP_SECRET is set,
 // split over a few cookies (each cookie is capped at ~4 KB by browsers).
 // ---------------------------------------------------------------------------
 
-const COOKIE = "pocket_demo";
+const COOKIE = "hd_demo";
 const CHUNK = 3800;
 const MAX_CHUNKS = 3;
 
 function sign(payload: string): string {
-  const secret = process.env.POCKET_SECRET;
+  const secret = setting("SECRET");
   if (!secret) return "";
   return createHmac("sha256", secret).update(payload).digest("base64url").slice(0, 22);
 }
@@ -96,7 +97,7 @@ export function decodeVisitor(raw: string | undefined): VisitorState {
     const want = sign(payload);
     if (want && (sig.length !== want.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(want)))) return freshVisitor();
     const s = JSON.parse(inflateRawSync(Buffer.from(payload, "base64url")).toString()) as VisitorState;
-    if (s?.v !== 1 || !s.journey || !s.swiggy?.foodCart || !Array.isArray(s.swiggy.imCart) || !Array.isArray(s.journey.checks)) {
+    if (s?.v !== 2 || !s.journey || !s.swiggy?.foodCart || !Array.isArray(s.swiggy.imCart) || !Array.isArray(s.journey.checks)) {
       return freshVisitor();
     }
     return s;
@@ -114,7 +115,6 @@ export function encodeWithinLimit(state: VisitorState): string {
   encoded = encodeVisitor(state);
   if (encoded.length <= CHUNK * MAX_CHUNKS) return encoded;
   state.journey.checks = [];
-  if (state.pocket) state.pocket.ledger = state.pocket.ledger.slice(-40);
   return encodeVisitor(state);
 }
 
@@ -146,7 +146,7 @@ async function writeCookie(encoded: string): Promise<void> {
 /**
  * Runs a route handler with this visitor's state. Writes the cookie back only
  * if the state changed (so parallel read-only requests can't undo a change),
- * and returns the request's tool calls in the `x-pocket-calls` header.
+ * and returns the request's tool calls in the `x-drop-calls` header.
  * Outside demo mode it just runs the handler.
  */
 export async function withVisitor(handler: () => Promise<Response>): Promise<Response> {
@@ -158,7 +158,7 @@ export async function withVisitor(handler: () => Promise<Response>): Promise<Res
   const res = visit.result;
   if (JSON.stringify(visit.state) !== before || !raw) await writeCookie(encodeWithinLimit(visit.state));
   if (visit.calls.length) {
-    res.headers.set("x-pocket-calls", Buffer.from(JSON.stringify(visit.calls)).toString("base64url"));
+    res.headers.set("x-drop-calls", Buffer.from(JSON.stringify(visit.calls)).toString("base64url"));
   }
   return res;
 }

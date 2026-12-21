@@ -1,6 +1,6 @@
 "use client";
 
-// Browser -> Pocket's own route handlers. The browser never talks to Swiggy:
+// Browser -> Hostel Drop's own route handlers. The browser never talks to Swiggy:
 // every MCP call happens server-side.
 
 export class ApiError extends Error {
@@ -22,7 +22,7 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
     signal: init?.signal,
     cache: "no-store",
   });
-  announceCalls(res.headers.get("x-pocket-calls"));
+  announceCalls(res.headers.get("x-drop-calls"));
   const data = (await res.json().catch(() => ({}))) as { error?: string; needsAuth?: boolean; swiggy?: ApiError["swiggy"] };
   if (!res.ok) throw new ApiError(data.error ?? `Request failed (${res.status})`, res.status, !!data.needsAuth, data.swiggy);
   return data as T;
@@ -44,7 +44,7 @@ function announceCalls(header: string | null): void {
   }
 }
 
-export const CALLS_EVENT = "pocket:calls";
+export const CALLS_EVENT = "drop:calls";
 
 export function inr(x: number | null | undefined): string {
   if (x === null || x === undefined || !Number.isFinite(x)) return "–";
@@ -64,9 +64,4 @@ export function shortDay(day: string | null | undefined): string {
 /** "1 day", "12 days". */
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
-}
-
-/** "today" or "25 Dec". */
-export function runsOutDay(f: { runsOutOn: string | null; runsOutToday?: boolean }): string {
-  return f.runsOutToday ? "today" : shortDay(f.runsOutOn);
 }

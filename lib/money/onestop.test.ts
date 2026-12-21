@@ -26,10 +26,10 @@ function world(cravings: string[]) {
 }
 
 describe("parseCravings", () => {
-  it("splits on + , and 'and', and reads a budget", () => {
+  it("splits on + , and 'and', and reads 'under ₹500'", () => {
     expect(parseCravings("pizza + butter paneer + cold coffee under ₹500")).toEqual({
       cravings: ["pizza", "butter paneer", "cold coffee"],
-      budget: 500,
+      maxTotal: 500,
     });
     expect(parseCravings("Biryani, raita and coke").cravings).toEqual(["biryani", "raita", "coke"]);
   });
@@ -50,11 +50,11 @@ describe("One-Stop Cart (deck)", () => {
     expect(r.saves).toBe(170);
   });
 
-  it("flags a cart over the student's budget", () => {
+  it("flags a cart over the student's 'under ₹X'", () => {
     const { searches, menus } = world(["pizza", "butter paneer", "cold coffee"]);
-    const r = oneStop({ cravings: ["pizza", "butter paneer", "cold coffee"], budget: 500, searches, menus, feesEach: 59 });
+    const r = oneStop({ cravings: ["pizza", "butter paneer", "cold coffee"], maxTotal: 500, searches, menus, feesEach: 59 });
     expect(r.best?.allIn).toBe(589);
-    expect(r.overBudget).toBe(true);
+    expect(r.overLimit).toBe(true);
   });
 
   it("no restaurant has everything: the best pair, one extra fee", () => {

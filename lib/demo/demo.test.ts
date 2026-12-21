@@ -1,19 +1,19 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { freshState } from "@/lib/pocket/state";
+import { freshState } from "@/lib/drop/state";
 import { callTool } from "@/lib/swiggy/mcp";
 import { decodeVisitor, encodeVisitor, encodeWithinLimit, freshVisitor, runAsVisitor } from "./visitor";
 
 // Demo mode: the visitor cookie codec and the in-process test double.
 
 beforeAll(() => {
-  process.env.POCKET_DEMO = "1";
-  process.env.POCKET_SECRET = "test-secret-for-the-codec";
+  process.env.DROP_DEMO = "1";
+  process.env.DROP_SECRET = "test-secret-for-the-codec";
 });
 
 describe("visitor cookie", () => {
   it("round-trips a visitor's state", () => {
     const s = freshVisitor();
-    s.pocket = freshState("2026-12-19");
+    s.app = freshState();
     s.swiggy.foodCart = { restaurantId: "r_101", items: [{ id: "m_1011", quantity: 2 }], coupon: null };
     expect(decodeVisitor(encodeVisitor(s))).toEqual(s);
   });
@@ -29,9 +29,9 @@ describe("visitor cookie", () => {
     expect(decodeVisitor("not a cookie").journey.checks).toEqual([]);
   });
 
-  it("fits a full sample month in the cookie budget (3 x 3800 chars)", () => {
+  it("fits a busy visitor in the cookie size limit (3 x 3800 chars)", () => {
     const s = freshVisitor();
-    s.pocket = freshState("2026-12-19");
+    s.app = freshState();
     s.swiggy.orders = Array.from({ length: 5 }, (_, i) => ({ orderId: `DEMO${i}`, at: i, restaurantName: "Test", total: 300 }));
     expect(encodeWithinLimit(s).length).toBeLessThanOrEqual(3 * 3800);
   });

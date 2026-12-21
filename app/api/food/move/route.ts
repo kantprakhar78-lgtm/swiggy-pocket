@@ -1,5 +1,5 @@
-import { applyMove } from "@/lib/pocket/flows";
-import { body, json } from "@/lib/pocket/http";
+import { applyMove } from "@/lib/drop/flows";
+import { body, json } from "@/lib/drop/http";
 
 // POST /api/food/move {checkId, suggestionId} -> take a suggested move on the real carts.
 export async function POST(request: Request) {
