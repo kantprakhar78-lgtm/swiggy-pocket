@@ -17,7 +17,7 @@ export default function OpenGraphImage() {
         <div style={{ fontSize: 96, fontWeight: 900, marginTop: 26, letterSpacing: -2 }}>Swiggy Hostel Drop</div>
         <div style={{ fontSize: 52, fontWeight: 800, color: "#FC8019", marginTop: 8 }}>Order together, pay less.</div>
         <div style={{ display: "flex", marginTop: 46, padding: "22px 30px", borderRadius: 30, background: "#FFE7D6", color: "#282C3F", fontSize: 34, fontWeight: 700, maxWidth: 900 }}>
-          8:30 pm gate drop: 14 orders, 4 riders instead of 14. Fee Rs 8 each.
+          8:30 pm gate drop: 16 orders, 4 riders instead of 16. Fee Rs 8 each.
         </div>
         <div style={{ display: "flex", gap: 18, marginTop: "auto" }}>
           {chip("Gate Drops")}

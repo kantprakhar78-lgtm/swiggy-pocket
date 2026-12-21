@@ -1,5 +1,6 @@
 "use client";
 
+import { Walkthrough } from "./Walkthrough";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "./api";
 import { CallLog } from "./CallLog";
@@ -77,6 +78,7 @@ function StageInner({ demo }: { demo: boolean }) {
           </p>
         )}
         <UrlNotice />
+        <Walkthrough />
       </main>
     </EnvContext.Provider>
   );
@@ -401,12 +403,13 @@ function LeftPanel({ demo, blur, setBlur }: { demo: boolean; blur: boolean; setB
               setRestaurant(null);
               setTab("drops");
               bumpDrops();
+              window.location.reload(); // every screen starts clean
             } finally {
               setBusy(false);
             }
           }}
         >
-          Reset to Sat 19 Dec, 7:45 pm
+          Reset demo (Sat 19 Dec, 7:45 pm)
         </Button>
       </div>
       <p className="text-[11px] leading-snug text-mute">

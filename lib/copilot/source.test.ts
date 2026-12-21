@@ -24,7 +24,7 @@ vi.mock("@anthropic-ai/sdk", () => {
 
 const brief = (n: number): CartCheckBrief => ({
   task: "cart_check",
-  cart: { restaurant: "Campus Pizza Lab", all_in: "₹400", items: [{ name: "Large Farmhouse Pizza", qty: n, price: "₹341" }], coupon_already_applied: null },
+  cart: { restaurant: "Campus Pizza Lab", all_in: "₹400", items: [{ name: "Large Farmhouse Pizza", qty: n, price: "₹348" }], coupon_already_applied: null },
   best_move: null,
   if_best_move_taken: null,
   next_drop: { drop_time: "8:30 pm", closes: "8:15 pm", orders_with_you: 14, riders: 4, fee_each: "₹8", delivery_fee: "₹39", saves: "₹31", gang: null },

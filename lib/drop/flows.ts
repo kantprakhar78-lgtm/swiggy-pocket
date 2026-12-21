@@ -145,8 +145,8 @@ function rememberFees(cart: FoodCartView) {
   if (fees > 0) caches().lastCartFees = { amount: rupees(fees), deliveryFee: b.deliveryFee, at: Date.now() };
 }
 
-/** Typical fees on one student order when no cart has been priced yet: ₹39 delivery + ₹20 platform, packaging and GST. */
-export const TYPICAL_ORDER_FEES = 59;
+/** Typical fees on one student order when no cart has been priced yet: ₹32 delivery + ₹20 platform, packaging and GST. */
+export const TYPICAL_ORDER_FEES = 52;
 
 export function feesEstimate(): { amount: number; source: "last-cart" | "typical" } {
   const last = caches().lastCartFees;
@@ -195,9 +195,10 @@ export async function dropOfferFor(cart: FoodCartView): Promise<DropOffer | null
   const j = journey();
   const open = nextOpenDrop(dropsAt(today(), nowMs(), { amount: fee, source: "cart" }, { joinedId: j.joinedDrop?.id, elapsedMs: dropsElapsedMs() }));
   if (!open) return null;
-  // The drop's usual size includes you (the Drops tab shows the same count once you join).
+  // The offer is priced at the drop's usual size at close (you included): "₹24 cheaper" is ₹32 -> ₹8.
+  // The Drops tab shows the live count, which ticks up to the same number.
   const usual = slotById(open.id)?.usualOrders ?? open.joined + 1;
-  const withYou = open.you ? open.joined : Math.max(open.joined, Math.min(usual, open.joined + 1));
+  const withYou = usual; // joining takes one of the drop's usual orders: the count never goes past it
   const state = await loadState();
   const gang = gangProgress(state.gang, slotById(open.id)?.usualGang ?? 0, true);
   return {
@@ -658,7 +659,7 @@ export async function joinDrop(dropId: string, cart?: FoodCartView): Promise<{ p
     return { position: j.joinedDrop.position };
   }
   // Your place in the drop decides your rider bundle. Joining while others are still joining: you're the next order.
-  const position = drop.joined + 1;
+  const position = Math.min(slotById(dropId)?.usualOrders ?? drop.joined + 1, drop.joined + 1); // you take one of the drop's usual orders
   j.joinedDrop = { id: drop.id, time: drop.timeLabel, position, cart: attach(fee.cart) };
   j.dropLeft = false;
   return { position };

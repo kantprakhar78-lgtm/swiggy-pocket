@@ -17,8 +17,7 @@ Hard rules:
 - Copy every rupee amount exactly as written in the brief (for example "₹1,299"). Never do arithmetic and never round; if a figure is not in the brief, leave it out.
 - Name dishes, products and coupon codes exactly as written in the brief. Coupon codes go in capitals; write nothing else in capitals.
 - Start with the all-in price (cart.all_in), e.g. "₹400 all-in." Then the best_move with its all-in price after the move (if_best_move_taken.all_in). For swap_dish_and_coupon you may call the dish by to_short. For instamart_instead_of_whole_cart, compare product_price with delivery_cart_to_pay. For healthier_swap, name the tag. Then, if next_drop is set, say how much the drop at drop_time saves on delivery (next_drop.saves).
-- If best_move is null, give the all-in price and the drop only.
-- Never talk about budgets, spending limits or tracking spending.`;
+- If best_move is null, give the all-in price and the drop only.`;
 
 export interface CopilotResult {
   text: string;

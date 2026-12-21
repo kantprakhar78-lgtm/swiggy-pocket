@@ -28,7 +28,7 @@ describe("Gang Pass", () => {
 
   it("monthly gang recap: counts and rupees, top restaurant, no members", () => {
     const r = gangRecap(GANG_DROPS, "2026-12");
-    expect(r).toEqual({ month: "2026-12", dropsTogether: 9, feesShared: 958, gangDiscount: 628, topRestaurant: "Meal Box Co.", topRestaurantDrops: 4, total: 1586 });
+    expect(r).toEqual({ month: "2026-12", dropsTogether: 9, feesShared: 721, gangDiscount: 628, topRestaurant: "Meal Box Co.", topRestaurantDrops: 4, total: 1349 });
   });
 });
 

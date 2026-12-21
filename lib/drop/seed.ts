@@ -71,13 +71,13 @@ export function hostelOrders(today: string, weeks = 4): HostelOrder[] {
  * recap card adds these up; the numbers on it are computed, not typed in.
  */
 export const GANG_DROPS: GangDropRow[] = [
-  { date: "2026-12-02", drop: "dinner", members: 3, dropOrders: 14, restaurant: "Meal Box Co.", food: 612, deliveryFee: 39 },
-  { date: "2026-12-04", drop: "late", members: 3, dropOrders: 11, restaurant: "Night Owl Cafe", food: 498, deliveryFee: 39 },
-  { date: "2026-12-05", drop: "dinner", members: 4, dropOrders: 16, restaurant: "Campus Bites", food: 905, deliveryFee: 39 },
-  { date: "2026-12-08", drop: "dinner", members: 3, dropOrders: 13, restaurant: "Meal Box Co.", food: 587, deliveryFee: 39 },
-  { date: "2026-12-11", drop: "dinner", members: 3, dropOrders: 15, restaurant: "Bowl Street", food: 640, deliveryFee: 39 },
-  { date: "2026-12-12", drop: "late", members: 4, dropOrders: 12, restaurant: "Campus Bites", food: 820, deliveryFee: 39 },
-  { date: "2026-12-13", drop: "lunch", members: 3, dropOrders: 20, restaurant: "Meal Box Co.", food: 560, deliveryFee: 39 },
-  { date: "2026-12-16", drop: "dinner", members: 5, dropOrders: 14, restaurant: "Meal Box Co.", food: 1035, deliveryFee: 39 },
-  { date: "2026-12-18", drop: "dinner", members: 3, dropOrders: 14, restaurant: "Bowl Street", food: 612, deliveryFee: 39 },
+  { date: "2026-12-02", drop: "dinner", members: 3, dropOrders: 14, restaurant: "Meal Box Co.", food: 612, deliveryFee: 32 },
+  { date: "2026-12-04", drop: "late", members: 3, dropOrders: 11, restaurant: "Night Owl Cafe", food: 498, deliveryFee: 32 },
+  { date: "2026-12-05", drop: "dinner", members: 4, dropOrders: 16, restaurant: "Campus Bites", food: 905, deliveryFee: 32 },
+  { date: "2026-12-08", drop: "dinner", members: 3, dropOrders: 13, restaurant: "Meal Box Co.", food: 587, deliveryFee: 32 },
+  { date: "2026-12-11", drop: "dinner", members: 3, dropOrders: 15, restaurant: "Bowl Street", food: 640, deliveryFee: 32 },
+  { date: "2026-12-12", drop: "late", members: 4, dropOrders: 12, restaurant: "Campus Bites", food: 820, deliveryFee: 32 },
+  { date: "2026-12-13", drop: "lunch", members: 3, dropOrders: 20, restaurant: "Meal Box Co.", food: 560, deliveryFee: 32 },
+  { date: "2026-12-16", drop: "dinner", members: 5, dropOrders: 14, restaurant: "Meal Box Co.", food: 1035, deliveryFee: 32 },
+  { date: "2026-12-18", drop: "dinner", members: 3, dropOrders: 14, restaurant: "Bowl Street", food: 612, deliveryFee: 32 },
 ];

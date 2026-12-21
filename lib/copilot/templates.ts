@@ -3,7 +3,7 @@
 
 import type { CartCheckBrief, CopilotBrief } from "./brief";
 
-/** The best move as a clause: "The ₹260 combo + coupon HOSTEL40 gets you the same meal". */
+/** The best move as a clause: "The ₹260 combo + HOSTEL40 gets you the same meal". */
 function moveClause(b: CartCheckBrief): string | null {
   const m = b.best_move;
   if (!m) return null;
@@ -11,7 +11,7 @@ function moveClause(b: CartCheckBrief): string | null {
   switch (m.type) {
     case "swap_dish_and_coupon":
       // A combo of the same dish is "the same meal"; any other swap says what it is.
-      if (after && m.to_short === "combo") return `The ${after} combo + coupon ${m.code} gets you the same meal`;
+      if (after && m.to_short === "combo") return `The ${after} combo + ${m.code} gets you the same meal`;
       return after ? `Swap to ${m.to} and apply ${m.code}: ${after}` : `Swap to ${m.to} and apply ${m.code} to save ${m.saves}`;
     case "swap_dish":
       return after ? `Swap ${m.from} for ${m.to} and it's ${after}` : `Swap ${m.from} for ${m.to} to save ${m.saves}`;

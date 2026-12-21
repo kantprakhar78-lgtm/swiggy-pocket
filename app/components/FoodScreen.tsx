@@ -351,7 +351,7 @@ function OneStopBox({ onAdded }: { onAdded: (r: Restaurant, c: FoodCartView) => 
               </ul>
               {data.separate && (
                 <div className="mt-1.5 text-[13.5px] text-ink-soft">
-                  From separate places: <b className="text-ink">{inr(data.separate.allIn)}</b> with {data.separate.deliveries} delivery fees
+                  From separate places: <b className="text-ink">{inr(data.separate.allIn)}</b> with {data.separate.deliveries}–{data.separate.deliveries + 1} delivery fees
                   {data.saves && data.saves > 0 ? (
                     <>
                       {" "}
@@ -966,7 +966,7 @@ function CheckView({ onBack, onPlaced }: { onBack: () => void; onPlaced: () => v
   );
 }
 
-/** "₹31 cheaper if you join the 8:30 pm gate drop": one tap joins (simulated) with this real cart attached. */
+/** "₹24 cheaper if you join the 8:30 pm gate drop": one tap joins (simulated) with this real cart attached. */
 function DropCardView({
   d,
   taken,

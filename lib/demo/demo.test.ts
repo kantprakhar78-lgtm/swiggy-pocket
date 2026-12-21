@@ -23,7 +23,7 @@ describe("visitor cookie", () => {
     s.swiggy.foodCart.restaurantId = "r_101";
     const enc = encodeVisitor(s);
     const [sig, payload] = enc.split(".");
-    const forged = `${sig}.${payload.slice(0, -2)}AA`;
+    const forged = `${sig}.${payload.slice(0, -2)}${payload.endsWith("AA") ? "BB" : "AA"}`;
     expect(decodeVisitor(forged).swiggy.foodCart.restaurantId).toBeNull();
     expect(decodeVisitor(`.${payload}`).swiggy.foodCart.restaurantId).toBeNull();
     expect(decodeVisitor("not a cookie").journey.checks).toEqual([]);

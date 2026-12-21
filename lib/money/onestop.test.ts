@@ -38,11 +38,11 @@ describe("parseCravings", () => {
 describe("One-Stop Cart (deck)", () => {
   it("pizza + butter paneer: Campus Bites has both, ₹470 all-in vs ₹640 from separate places", () => {
     const { searches, menus } = world(["pizza", "butter paneer"]);
-    const r = oneStop({ cravings: ["pizza", "butter paneer"], searches, menus, feesEach: 59 });
+    const r = oneStop({ cravings: ["pizza", "butter paneer"], searches, menus, feesEach: 52 });
     expect(r.best?.restaurant.name).toBe("Campus Bites");
     expect(r.best?.dishes.map((d) => [d.name, d.price])).toEqual([
       ["Margherita Pizza (Medium)", 199],
-      ["Butter Paneer with 2 Rotis", 212],
+      ["Butter Paneer with 2 Rotis", 219],
     ]);
     expect(r.best?.allIn).toBe(470);
     expect(r.separate?.allIn).toBe(640);
@@ -52,16 +52,16 @@ describe("One-Stop Cart (deck)", () => {
 
   it("flags a cart over the student's 'under ₹X'", () => {
     const { searches, menus } = world(["pizza", "butter paneer", "cold coffee"]);
-    const r = oneStop({ cravings: ["pizza", "butter paneer", "cold coffee"], maxTotal: 500, searches, menus, feesEach: 59 });
+    const r = oneStop({ cravings: ["pizza", "butter paneer", "cold coffee"], maxTotal: 500, searches, menus, feesEach: 52 });
     expect(r.best?.allIn).toBe(589);
     expect(r.overLimit).toBe(true);
   });
 
   it("no restaurant has everything: the best pair, one extra fee", () => {
     const { searches, menus } = world(["biryani", "momos"]);
-    const r = oneStop({ cravings: ["biryani", "momos"], searches, menus, feesEach: 59 });
+    const r = oneStop({ cravings: ["biryani", "momos"], searches, menus, feesEach: 52 });
     expect(r.best).toBeNull();
-    expect(r.pair?.extraFee).toBe(59);
+    expect(r.pair?.extraFee).toBe(52);
     expect(r.pair?.second.restaurant.name).toBe("Roll Junction");
   });
 });
@@ -78,7 +78,7 @@ describe("group optimiser (deck)", () => {
 
   it("6 friends, 6 cravings: one restaurant, ₹1,640 separately -> ₹1,190 combined", () => {
     const w = world([...new Set(orders.map((o) => o.craving))]);
-    const plan = optimiseGroup({ orders, ...w, feesEach: 59 })!;
+    const plan = optimiseGroup({ orders, ...w, feesEach: 52 })!;
     expect(plan.restaurant.name).toBe("Campus Bites");
     expect(plan.separately.allIn).toBe(1640);
     expect(plan.lines.map((l) => l.name).sort()).toEqual([
@@ -95,7 +95,7 @@ describe("group optimiser (deck)", () => {
 
   it("split-pay: shares follow what each friend ordered, fees equal, and add up to the total", () => {
     const w = world([...new Set(orders.map((o) => o.craving))]);
-    const plan = optimiseGroup({ orders, ...w, feesEach: 59 })!;
+    const plan = optimiseGroup({ orders, ...w, feesEach: 52 })!;
     expect(plan.shares.map((s) => s.person)).toEqual(orders.map((o) => o.person));
     expect(Math.round(plan.shares.reduce((s, x) => s + x.total, 0) * 100)).toBe(119000);
     expect(plan.shares[0].total).toBe(plan.shares[1].total);

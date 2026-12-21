@@ -47,7 +47,7 @@ export const CAMPUS: CampusConfig = {
   gate: "Main gate, Hostel 4",
   drops: [
     { id: "lunch", label: "Lunch drop", time: "13:30", usualOrders: 22, usualGang: 0 },
-    { id: "dinner", label: "Dinner drop", time: "20:30", usualOrders: 14, usualGang: 2 },
+    { id: "dinner", label: "Dinner drop", time: "20:30", usualOrders: 16, usualGang: 2 },
     { id: "late", label: "Late drop", time: "22:15", note: "before curfew", usualOrders: 12, usualGang: 1 },
   ],
   ordersPerRider: 4,
@@ -69,29 +69,23 @@ export const JOIN_EVERY_MS = 3000;
 
 /** The fee never falls below this per person. */
 export const DROP_FEE_FLOOR = 5;
-/**
- * A gate drop is one scheduled run of riders to one gate. Its delivery cost is
- * a pool of this many single delivery fees (₹105.30 at a ₹39 fee), shared by
- * every order in it, so the fee each falls as the drop fills. The rest of what
- * separate orders would have paid is the delivery saving that funds it.
- */
-export const DROP_POOL_FEES = 2.7;
-/** "Next step" milestones: every this many orders. */
-export const DROP_STEP = 10;
-/** Used before there is a cart to read the real fee from (the test double's delivery fee). */
-export const TYPICAL_DELIVERY_FEE = 39;
+/** Used before there is a cart to read the real fee from (the test double's delivery fee per rider trip). */
+export const TYPICAL_DELIVERY_FEE = 32;
+/** The next step is the first order count that lowers the fee by at least this much. */
+export const DROP_STEP_MIN_SAVING = 2;
 
 /**
- * What each order pays for delivery in a drop: the drop's pool (DROP_POOL_FEES
- * real delivery fees) split across the orders in it, rounded up to the rupee,
- * never below the floor and never more than ordering alone.
- * ₹39: 9 orders -> ₹12, 14 -> ₹8, 20 -> ₹6.
+ * What each order pays for delivery in a drop. A drop sends ceil(orders / 4)
+ * riders, each making one trip that costs the real delivery fee, and the orders
+ * share that cost: round(riders x fee / orders), never below the floor and
+ * never more than ordering alone.
+ * ₹32: 10 orders -> ₹10, 12 -> ₹8, 16 -> ₹8.
  */
 export function dropFeePerPerson(deliveryFee: number, orders: number): number {
   if (!(deliveryFee > 0)) return 0;
   const n = Math.max(1, Math.floor(orders));
-  const poolPaise = Math.round(deliveryFee * DROP_POOL_FEES * 100);
-  return Math.min(deliveryFee, Math.max(DROP_FEE_FLOOR, Math.ceil(poolPaise / (n * 100))));
+  const each = Math.round((ridersFor(n) * deliveryFee) / n);
+  return Math.min(Math.round(deliveryFee), Math.max(DROP_FEE_FLOOR, each));
 }
 
 /** Riders a drop needs: bundles of at most CAMPUS.ordersPerRider orders. "14 orders · 4 riders instead of 14". */
@@ -99,13 +93,12 @@ export function ridersFor(orders: number, perRider = CAMPUS.ordersPerRider): num
   return Math.max(1, Math.ceil(Math.max(1, orders) / perRider));
 }
 
-/** The next milestone that lowers the fee: "6 more orders → ₹6 each". Null at the floor. */
+/** The next milestone that lowers the fee: "2 more orders → ₹8 each". Null once more orders can't help. */
 export function nextFeeStep(deliveryFee: number, orders: number): { moreOrders: number; feeEach: number } | null {
   const now = dropFeePerPerson(deliveryFee, orders);
-  for (let target = (Math.floor(orders / DROP_STEP) + 1) * DROP_STEP; target <= orders + 10 * DROP_STEP; target += DROP_STEP) {
+  for (let target = orders + 1; target <= orders + 24; target++) {
     const fee = dropFeePerPerson(deliveryFee, target);
-    if (fee < now) return { moreOrders: target - orders, feeEach: fee };
-    if (fee <= DROP_FEE_FLOOR) return null;
+    if (fee <= now - DROP_STEP_MIN_SAVING) return { moreOrders: target - orders, feeEach: fee };
   }
   return null;
 }
@@ -172,7 +165,7 @@ function minus(hhmm: string, minutes: number): string {
 /**
  * SIMULATED orders joined at the app's clock: most people join close to the
  * cut-off, so the count follows (time elapsed / joining window)^2 of the
- * drop's usual size. 7:45 pm, 8:30 pm dinner drop: 14 x 0.8^2 = 9.
+ * drop's usual size. 7:45 pm, 8:30 pm dinner drop: 16 x 0.8^2 = 10.
  */
 export function simulatedJoined(slot: DropSlot, day: string, nowMs: number): number {
   const close = at(day, minus(slot.time, CLOSE_BEFORE_MINUTES));

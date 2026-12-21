@@ -133,7 +133,7 @@ export interface CartCheckResult {
   best: Suggestion | null;
   /** All-in after the best move, when its saving is known. */
   bestAllIn: number | null;
-  /** "₹31 cheaper if you join the 8:30 pm gate drop". */
+  /** "₹24 cheaper if you join the 8:30 pm gate drop". */
   drop: DropSuggestion | null;
 }
 
@@ -260,7 +260,7 @@ export function findHealthierSwaps(cart: FoodCart, menu: MenuItem[], source: Pro
   return out;
 }
 
-/** "₹31 cheaper if you join the 8:30 pm drop": the cart's real delivery fee minus the drop's fee per person. */
+/** "₹24 cheaper if you join the 8:30 pm drop": the cart's real delivery fee minus the drop's fee per person. */
 export function dropMove(cart: FoodCart, drop: DropOffer | null | undefined): DropSuggestion | null {
   const fee = cart.bill.deliveryFee;
   if (!drop || fee === undefined || !(fee > 0)) return null;
